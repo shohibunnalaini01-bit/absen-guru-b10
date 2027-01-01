@@ -4,7 +4,13 @@ const AppLoading = {
         if (!screen) throw new Error('Komponen loading screen tidak ditemukan');
         const institution = screen.querySelector('.app-loading-institution');
         if (institution) {
-            screen.setAttribute('aria-label', `Memuat aplikasi, ${institution.textContent.trim()}`);
+            const institutionLines = Array.from(institution.querySelectorAll('span'))
+                .map(line => line.textContent.trim())
+                .filter(Boolean);
+            const institutionName = institutionLines.length
+                ? institutionLines.join(' ')
+                : institution.textContent.trim().replace(/\s+/g, ' ');
+            screen.setAttribute('aria-label', `Memuat aplikasi, ${institutionName}`);
         }
         return screen;
     },

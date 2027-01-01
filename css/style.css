@@ -1060,8 +1060,8 @@ input[type="checkbox"] { accent-color: var(--primary); }
 
 .app-loading-indicator {
   position: relative;
-  width: 156px;
-  height: 156px;
+  width: 184px;
+  height: 184px;
   display: grid;
   place-items: center;
 }
@@ -1129,8 +1129,8 @@ input[type="checkbox"] { accent-color: var(--primary); }
 .app-loading-logo {
   position: relative;
   z-index: 1;
-  width: 68px;
-  height: 68px;
+  width: 84px;
+  height: 84px;
   border-radius: 50%;
   object-fit: cover;
   background: #ffffff;
@@ -1143,11 +1143,15 @@ input[type="checkbox"] { accent-color: var(--primary); }
   margin: 0;
   padding: 0 16px;
   color: var(--primary-deep);
-  font-size: 0.9rem;
+  font-size: clamp(0.82rem, 3vw, 0.98rem);
   font-weight: 700;
-  letter-spacing: 0.03em;
-  line-height: 1.5;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
   text-align: center;
+}
+
+.app-loading-institution span {
+  display: block;
 }
 
 @keyframes appLoadingRingSpin {
