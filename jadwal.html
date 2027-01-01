@@ -296,15 +296,11 @@
         <div class="card form-card crud-section">
           <div class="card-header"><h3>Buat Jadwal Ujian</h3><i data-lucide="calendar-plus" class="header-icon"></i></div>
           <div class="card-body">
-            <form id="jadwalUjianForm" class="form-inline">
+            <form id="jadwalUjianForm" class="exam-schedule-form">
               <div class="form-group fg-md">
                 <label for="jadwalUjianTanggal">Tanggal Ujian</label>
                 <input type="date" id="jadwalUjianTanggal" required>
                 <small class="text-muted" id="jadwalUjianHijri">Tanggal Hijriyah akan ditampilkan di sini</small>
-              </div>
-              <div class="form-group fg-sm">
-                <label for="jadwalUjianJamKe">Jam Ke-</label>
-                <input type="number" id="jadwalUjianJamKe" min="1" step="1" required>
               </div>
               <div class="form-group fg-md">
                 <label for="jadwalUjianKelas">Kelas / Tingkat</label>
@@ -336,7 +332,7 @@
                 <label for="jadwalUjianRombel">Rombel (opsional)</label>
                 <select id="jadwalUjianRombel"><option value="">Seluruh rombel di kelas</option></select>
               </div>
-              <button type="submit" class="btn btn-primary"><i data-lucide="plus"></i> Simpan Jadwal</button>
+              <button type="submit" class="btn btn-primary exam-schedule-submit"><i data-lucide="plus"></i> Simpan Jadwal Ujian</button>
             </form>
             <p class="exam-form-hint" id="jadwalUjianModeHint">Ujian tulis dapat dijadwalkan per ruang atau per kelas/rombel.</p>
           </div>
@@ -347,8 +343,8 @@
           <div class="card-body">
             <div class="table-wrapper">
               <table class="data-table">
-                <thead><tr><th>Tanggal</th><th>Hijriyah</th><th>Jam Ke</th><th>Kelas / Rombel</th><th>Mata Pelajaran</th><th>Jenis</th><th>Lokasi</th><th class="action-col">Aksi</th></tr></thead>
-                <tbody id="jadwalUjianTable"><tr><td colspan="8" class="empty-state">Memuat data...</td></tr></tbody>
+                <thead><tr><th>Tanggal</th><th>Hijriyah</th><th>Kelas / Rombel</th><th>Mata Pelajaran</th><th>Jenis</th><th>Lokasi</th><th class="action-col">Aksi</th></tr></thead>
+                <tbody id="jadwalUjianTable"><tr><td colspan="7" class="empty-state">Memuat data...</td></tr></tbody>
               </table>
             </div>
           </div>

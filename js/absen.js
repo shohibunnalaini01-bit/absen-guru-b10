@@ -188,10 +188,9 @@ async function loadAbsensi() {
 
         const [examScheduleResult, hariUjianResult] = await Promise.all([
             db.from('jadwal_ujian')
-                .select('id, lembaga_id, tanggal, jam_ke, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_tempat, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama_ruang)')
+                .select('id, lembaga_id, tanggal, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_tempat, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama_ruang)')
                 .eq('lembaga_id', lembagaId)
                 .eq('tanggal', tanggal)
-                .order('jam_ke')
                 .order('mata_pelajaran'),
             db.from('hari_ujian')
                 .select('keterangan, lembaga_id')
@@ -478,7 +477,7 @@ async function loadExamAttendance(tanggal, lembagaId, schedules) {
                     <header class="exam-schedule-heading">
                         <div>
                             <h3>${escapeExamText(schedule.mata_pelajaran)}</h3>
-                            <p>${escapeExamText(classContext)}Jam ${escapeExamText(schedule.jam_ke)} · ${schedule.jenis_ujian === 'praktek' ? 'Praktek' : 'Tulis'}</p>
+                            <p>${escapeExamText(classContext)}${schedule.jenis_ujian === 'praktek' ? 'Praktek' : 'Tulis'}</p>
                         </div>
                     </header>
                     <div class="exam-mumtahin-grid">

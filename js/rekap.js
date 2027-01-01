@@ -278,18 +278,18 @@ async function loadExamRecap(session) {
     setExamRecapLoading(true);
     const historyBody = document.getElementById('rekapUjianHistoryTable');
     const summaryBody = document.getElementById('rekapUjianMumtahinTable');
-    historyBody.innerHTML = '<tr><td colspan="10" class="empty-state">Memuat riwayat ujian...</td></tr>';
+    historyBody.innerHTML = '<tr><td colspan="9" class="empty-state">Memuat riwayat ujian...</td></tr>';
     summaryBody.innerHTML = '<tr><td colspan="7" class="empty-state">Memuat rekap mumtahin...</td></tr>';
 
     try {
         const schedules = await fetchAllRows(
             db.from('jadwal_ujian')
-                .select('id, tanggal, jam_ke, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_tempat, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama_ruang)')
+                .select('id, tanggal, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_tempat, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama_ruang)')
                 .eq('lembaga_id', session.lembaga_id)
                 .gte('tanggal', start)
                 .lte('tanggal', end)
                 .order('tanggal')
-                .order('jam_ke')
+                .order('mata_pelajaran')
         );
         const scheduleIds = schedules.map(schedule => schedule.id);
         const attendancePromise = scheduleIds.length
@@ -331,7 +331,6 @@ async function loadExamRecap(session) {
             return {
                 date: schedule.tanggal,
                 hijriDate: HijriCalendar.format(new Date(`${schedule.tanggal}T00:00:00`)),
-                jamKe: schedule.jam_ke,
                 classLabel,
                 subject: schedule.mata_pelajaran,
                 kind: schedule.jenis_ujian,
@@ -350,7 +349,7 @@ async function loadExamRecap(session) {
         document.getElementById('rekapUjianRangeChip').textContent = period;
     } catch (error) {
         console.error('Gagal memuat rekap ujian:', error);
-        historyBody.innerHTML = `<tr><td colspan="10" class="empty-state">Gagal memuat: ${escapeExamHtml(error.message)}</td></tr>`;
+        historyBody.innerHTML = `<tr><td colspan="9" class="empty-state">Gagal memuat: ${escapeExamHtml(error.message)}</td></tr>`;
         summaryBody.innerHTML = `<tr><td colspan="7" class="empty-state">Gagal memuat: ${escapeExamHtml(error.message)}</td></tr>`;
         showToast('Gagal memuat rekap ujian: ' + error.message, 'error');
     } finally {
@@ -378,7 +377,7 @@ function renderExamRecapTables() {
 
     const historyBody = document.getElementById('rekapUjianHistoryTable');
     if (lastExamHistoryRows.length === 0) {
-        historyBody.innerHTML = '<tr><td colspan="10" class="empty-state">Belum ada jadwal ujian pada rentang tanggal ini.</td></tr>';
+        historyBody.innerHTML = '<tr><td colspan="9" class="empty-state">Belum ada jadwal ujian pada rentang tanggal ini.</td></tr>';
         return;
     }
     const renderSlotName = slot => slot.type === 'silang'
@@ -391,7 +390,6 @@ function renderExamRecapTables() {
     historyBody.innerHTML = lastExamHistoryRows.map(row => `
         <tr>
             <td>${escapeExamHtml(formatTanggalShort(row.date))}<small class="exam-hijri-date">${escapeExamHtml(row.hijriDate)}</small></td>
-            <td>${escapeExamHtml(row.jamKe)}</td>
             <td>${escapeExamHtml(row.classLabel)}</td>
             <td class="cell-strong">${escapeExamHtml(row.subject)}</td>
             <td>${row.kind === 'praktek' ? 'Praktek' : 'Tulis'}</td>
@@ -415,9 +413,9 @@ function exportExamCsv() {
     }
     const lines = [
         ['Riwayat Ujian'].map(examCsvCell).join(';'),
-        ['Tanggal', 'Hijriyah', 'Jam Ke', 'Kelas/Rombel', 'Mata Pelajaran', 'Jenis', 'Lokasi', 'Mumtahin 1', 'Status 1', 'Mumtahin 2', 'Status 2'].map(examCsvCell).join(';'),
+        ['Tanggal', 'Hijriyah', 'Kelas/Rombel', 'Mata Pelajaran', 'Jenis', 'Lokasi', 'Mumtahin 1', 'Status 1', 'Mumtahin 2', 'Status 2'].map(examCsvCell).join(';'),
         ...lastExamHistoryRows.map(row => [
-            row.date, row.hijriDate, row.jamKe, row.classLabel, row.subject,
+            row.date, row.hijriDate, row.classLabel, row.subject,
             row.kind === 'praktek' ? 'Praktek' : 'Tulis', row.location,
             row.slot1.name, row.slot1.status, row.slot2.name, row.slot2.status
         ].map(examCsvCell).join(';')),
@@ -446,7 +444,7 @@ function buildExamRecapText() {
         '*Riwayat Pelaksanaan & Penugasan*'
     ];
     lastExamHistoryRows.forEach((row, index) => {
-        lines.push(`${index + 1}. ${formatTanggalShort(row.date)} (${row.hijriDate}) · Jam ${row.jamKe}`);
+        lines.push(`${index + 1}. ${formatTanggalShort(row.date)} (${row.hijriDate})`);
         lines.push(`   ${row.classLabel} · ${row.subject} · ${row.kind === 'praktek' ? 'Praktek' : 'Tulis'} · ${row.location}`);
         lines.push(`   Mumtahin 1: ${row.slot1.name} (${row.slot1.status}) · Mumtahin 2: ${row.slot2.name} (${row.slot2.status})`);
     });

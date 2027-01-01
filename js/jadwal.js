@@ -156,10 +156,10 @@ async function loadExamManagementData(session) {
         db.from('kelas').select('id, nama, tingkat').eq('lembaga_id', lembagaId).order('tingkat').order('nama'),
         db.from('rombel').select('id, nama, kelas_id').eq('lembaga_id', lembagaId).order('nama'),
         db.from('jadwal_ujian')
-            .select('id, tanggal, jam_ke, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_tempat, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama_ruang)')
+            .select('id, tanggal, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_tempat, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama_ruang)')
             .eq('lembaga_id', lembagaId)
             .order('tanggal', { ascending: false })
-            .order('jam_ke')
+            .order('mata_pelajaran')
     ]);
     const failed = [roomResult, classResult, rombelResult, scheduleResult].find(result => result.error);
     if (failed) throw failed.error;
@@ -195,7 +195,7 @@ function renderExamRoomTable() {
 function renderExamScheduleTable(schedules) {
     const tbody = document.getElementById('jadwalUjianTable');
     if (schedules.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" class="empty-state">Belum ada jadwal ujian</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-state">Belum ada jadwal ujian</td></tr>';
         return;
     }
 
@@ -209,7 +209,6 @@ function renderExamScheduleTable(schedules) {
         return `<tr>
             <td>${date.masehi}</td>
             <td>${date.hijri}</td>
-            <td>${escapeExamHtml(schedule.jam_ke)}</td>
             <td>${escapeExamHtml(classLabel)}</td>
             <td class="cell-strong">${escapeExamHtml(schedule.mata_pelajaran)}</td>
             <td>${schedule.jenis_ujian === 'praktek' ? 'Praktek' : 'Tulis'}</td>
@@ -279,7 +278,6 @@ async function addExamSchedule(event, session) {
     if (!Auth.isLembagaAdmin(session)) return;
 
     const tanggal = document.getElementById('jadwalUjianTanggal').value;
-    const jamKe = Number(document.getElementById('jadwalUjianJamKe').value);
     const kelasId = document.getElementById('jadwalUjianKelas').value;
     const mataPelajaran = document.getElementById('jadwalUjianMapel').value.trim();
     const jenis = document.getElementById('jadwalUjianJenis').value;
@@ -287,7 +285,7 @@ async function addExamSchedule(event, session) {
     const ruangId = modeTempat === 'ruang' ? document.getElementById('jadwalUjianRuang').value : null;
     const rombelId = modeTempat === 'kelas' ? document.getElementById('jadwalUjianRombel').value || null : null;
 
-    if (!tanggal || !Number.isInteger(jamKe) || jamKe < 1 || !kelasId || !mataPelajaran ||
+    if (!tanggal || !kelasId || !mataPelajaran ||
         !['tulis', 'praktek'].includes(jenis) || !['ruang', 'kelas'].includes(modeTempat) ||
         (modeTempat === 'ruang' && !ruangId) || (jenis === 'praktek' && modeTempat !== 'kelas')) {
         showToast('Lengkapi data jadwal ujian dengan benar', 'warning');
@@ -298,7 +296,7 @@ async function addExamSchedule(event, session) {
         const { error } = await db.from('jadwal_ujian').insert({
             lembaga_id: session.lembaga_id,
             tanggal,
-            jam_ke: jamKe,
+            jam_ke: 1,
             kelas_id: kelasId,
             rombel_id: rombelId,
             mata_pelajaran: mataPelajaran,

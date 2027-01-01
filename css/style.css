@@ -808,6 +808,31 @@ input[type="checkbox"] { accent-color: var(--primary); }
   font-size: 0.85rem;
 }
 
+.exam-schedule-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 18px;
+}
+
+.exam-schedule-form > .form-group {
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 0;
+  flex: initial;
+}
+
+.exam-schedule-form > .form-group[hidden] {
+  display: none !important;
+}
+
+.exam-schedule-form .exam-schedule-submit {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: 48px;
+  padding-inline: 26px;
+}
+
 .exam-attendance-container {
   display: grid;
   gap: 18px;
@@ -3450,6 +3475,15 @@ input[type="checkbox"] { accent-color: var(--primary); }
 }
 
 @media (max-width: 768px) {
+  .exam-schedule-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .exam-schedule-form .exam-schedule-submit {
+    width: 100%;
+    justify-self: stretch;
+  }
+
   .exam-mumtahin-grid,
   .exam-guru-fields {
     grid-template-columns: 1fr;
@@ -3462,4 +3496,10 @@ input[type="checkbox"] { accent-color: var(--primary); }
 
   .exam-card-actions .btn { width: 100%; }
   .rekap-mode-nav { flex-wrap: wrap; }
+}
+
+@media (max-width: 900px) and (min-width: 769px) {
+  .exam-schedule-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
