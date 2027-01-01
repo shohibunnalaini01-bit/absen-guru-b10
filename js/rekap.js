@@ -645,7 +645,7 @@ async function loadRekap() {
         const selectedClassSet = new Set(selectedClassIds);
 
         // 1. Data guru
-        let guruQuery = db.from('guru').select('id, nama, lembaga_id, lembaga(kode)').order('nama');
+        let guruQuery = db.from('guru').select('id, nama, lembaga_id, lembaga(kode, nama)').order('nama');
         if (session.lembaga_id) guruQuery = guruQuery.eq('lembaga_id', session.lembaga_id);
         else if (lembagaFilter) guruQuery = guruQuery.eq('lembaga_id', lembagaFilter);
         const guruData = await fetchAllRows(guruQuery);
@@ -653,7 +653,13 @@ async function loadRekap() {
 
         lastGuruMap = {};
         guruData.forEach(g => {
-            lastGuruMap[g.id] = { nama: g.nama, lembaga: g.lembaga ? g.lembaga.kode : '-' };
+            const lembaga = Array.isArray(g.lembaga) ? g.lembaga[0] : g.lembaga;
+            lastGuruMap[g.id] = {
+                nama: g.nama,
+                lembaga: lembaga ? lembaga.kode : '-',
+                lembagaId: g.lembaga_id,
+                lembagaNama: lembaga?.nama || ''
+            };
         });
 
         // 2. Absen — kelas yang tidak dipilih disaring setelah jadwal dimuat
@@ -1127,6 +1133,123 @@ async function salinTeks() {
 /* ========================
    EXPORT 3: COPY GAMBAR
 ======================== */
+function getRekapImageInstitutionName() {
+    const select = document.getElementById('rekapLembaga');
+    const session = Auth.getSession();
+    const selectedId = select.value || session?.lembaga_id;
+    if (selectedId) {
+        const name = Object.values(lastGuruMap).find(teacher => teacher.lembagaId === selectedId)?.lembagaNama;
+        if (name) return name;
+        const label = select.options[select.selectedIndex]?.textContent || '';
+        return label.includes(' - ') ? label.slice(label.indexOf(' - ') + 3) : label;
+    }
+
+    const names = [...new Set(Object.values(lastGuruMap)
+        .map(teacher => teacher.lembagaNama)
+        .filter(Boolean))];
+    return names.length ? names.join(' · ') : 'Semua Lembaga';
+}
+
+function getRekapImageClassNames() {
+    const selectedIds = new Set(getSelectedRekapClassIds());
+    const showLembaga = !document.getElementById('rekapLembaga').value && !Auth.getSession()?.lembaga_id;
+    return rekapClassRows
+        .filter(item => selectedIds.has(item.id))
+        .map(item => {
+            const lembaga = Array.isArray(item.lembaga) ? item.lembaga[0] : item.lembaga;
+            const prefix = showLembaga && lembaga?.kode ? `${lembaga.kode} · ` : '';
+            const tingkat = item.tingkat ? ` (Tingkat ${item.tingkat})` : '';
+            return `${prefix}${item.nama}${tingkat}`;
+        });
+}
+
+function createRekapImageTemplate() {
+    const start = document.getElementById('rekapStart').value;
+    const end = document.getElementById('rekapEnd').value;
+    const institutionName = getRekapImageInstitutionName();
+    const classNames = getRekapImageClassNames();
+    const printedAt = new Intl.DateTimeFormat('id-ID', {
+        dateStyle: 'long',
+        timeStyle: 'short',
+        timeZone: 'Asia/Jakarta'
+    }).format(new Date());
+    const headers = ['No', 'Nama Guru', 'HK', 'Jam', 'Hadir', 'Tambahan', 'Sakit', 'Izin', 'Alpa', 'Persentase'];
+    const cellStyle = 'padding:12px 9px;border:1px solid #d1d5db;text-align:center;vertical-align:middle';
+    const rowsHtml = lastRekapRows.map((row, index) => `
+        <tr style="background:${index % 2 ? '#f3f7f5' : '#ffffff'}">
+            <td style="${cellStyle}">${index + 1}</td>
+            <td style="${cellStyle};text-align:left;font-weight:600">${escapeExamHtml(row.nama)}</td>
+            <td style="${cellStyle}">${row.hk}</td>
+            <td style="${cellStyle}">${row.jamMaks}</td>
+            <td style="${cellStyle}">${row.jamHadir}</td>
+            <td style="${cellStyle}">${row.jamTambahan}</td>
+            <td style="${cellStyle}">${row.sakit}</td>
+            <td style="${cellStyle}">${row.izin}</td>
+            <td style="${cellStyle}">${row.alpha}</td>
+            <td style="${cellStyle}">${row.persen.toFixed(2)}%</td>
+        </tr>
+    `).join('');
+
+    const report = document.createElement('div');
+    report.setAttribute('aria-hidden', 'true');
+    report.style.cssText = [
+        'position:fixed',
+        'left:-10000px',
+        'top:0',
+        'z-index:-1',
+        'box-sizing:border-box',
+        'width:1500px',
+        'padding:56px',
+        'background:#ffffff',
+        'color:#1f2937',
+        'font-family:Arial,sans-serif',
+        'font-size:18px',
+        'line-height:1.5'
+    ].join(';');
+    report.innerHTML = `
+        <header style="display:flex;align-items:center;gap:28px;padding-bottom:28px;border-bottom:5px solid #065f46">
+            <img src="${new URL('assets/logo.png', document.baseURI).href}"
+                alt="" style="width:112px;height:112px;object-fit:contain;flex:0 0 auto">
+            <div style="min-width:0">
+                <div style="color:#065f46;font-size:30px;font-weight:800;letter-spacing:1.2px">
+                    REKAPITULASI KEHADIRAN GURU
+                </div>
+                <div style="margin-top:4px;font-size:23px;font-weight:700">${escapeExamHtml(institutionName)}</div>
+                <div style="margin-top:16px;color:#374151;font-size:17px">
+                    <strong>Periode:</strong> ${escapeExamHtml(formatTanggalShort(start))} – ${escapeExamHtml(formatTanggalShort(end))}
+                    <span style="padding:0 12px;color:#9ca3af">|</span>
+                    <strong>Hari Kerja (HK) efektif:</strong> ${escapeExamHtml(document.getElementById('rsHariKerja').textContent)}
+                </div>
+                <div style="margin-top:5px;color:#374151;font-size:16px">
+                    <strong>Kelas yang direkap:</strong>
+                    ${escapeExamHtml(classNames.length ? classNames.join(', ') : 'Tidak ada kelas dipilih')}
+                </div>
+            </div>
+        </header>
+        <table style="width:100%;margin-top:30px;border-collapse:collapse;table-layout:fixed;font-size:16px">
+            <colgroup>
+                <col style="width:5%"><col style="width:25%"><col style="width:7%"><col style="width:8%">
+                <col style="width:8%"><col style="width:10%"><col style="width:8%"><col style="width:8%">
+                <col style="width:8%"><col style="width:13%">
+            </colgroup>
+            <thead>
+                <tr>${headers.map(header => `<th style="padding:14px 9px;border:1px solid #065f46;background:#065f46;color:#ffffff;text-align:center;font-size:14px;letter-spacing:.3px">${header}</th>`).join('')}</tr>
+            </thead>
+            <tbody>
+                ${rowsHtml}
+            </tbody>
+        </table>
+        <footer style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:36px;padding-top:18px;border-top:1px solid #d1d5db;color:#4b5563;font-size:14px">
+            <div>Dicetak ${escapeExamHtml(printedAt)} WIB</div>
+            <div style="display:flex;gap:100px;text-align:center;color:#1f2937">
+                <div>Mengetahui,<br><strong>Kepala Lembaga</strong><div style="height:76px"></div><span>________________________</span></div>
+                <div>Petugas Rekap<div style="height:98px"></div><span>________________________</span></div>
+            </div>
+        </footer>
+    `;
+    return report;
+}
+
 async function copyGambar() {
     if (!lastRekapRows.length) { showToast('Belum ada data untuk disalin', 'warning'); return; }
 
@@ -1135,16 +1258,28 @@ async function copyGambar() {
     btn.innerHTML = '<i data-lucide="loader-2" class="spin-icon"></i> Menyiapkan...';
     lucide.createIcons();
 
+    let report;
     try {
-        const el = document.getElementById('rekapCard');
-        const canvas = await html2canvas(el, {
+        report = createRekapImageTemplate();
+        document.body.appendChild(report);
+        const logo = report.querySelector('img');
+        await logo.decode();
+        if (document.fonts?.ready) await document.fonts.ready;
+        const canvas = await html2canvas(report, {
             backgroundColor: '#ffffff',
             scale: 2,
             useCORS: true,
-            logging: false
+            logging: false,
+            windowWidth: report.scrollWidth,
+            windowHeight: report.scrollHeight,
+            scrollX: 0,
+            scrollY: 0
         });
 
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        const blob = await new Promise((resolve, reject) => canvas.toBlob(
+            result => result ? resolve(result) : reject(new Error('Gagal membuat gambar PNG')),
+            'image/png'
+        ));
 
         try {
             await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
@@ -1160,9 +1295,10 @@ async function copyGambar() {
         }
     } catch (e) {
         showToast('Gagal membuat gambar: ' + e.message, 'error');
+    } finally {
+        if (report) report.remove();
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="image"></i> Copy Gambar';
+        lucide.createIcons();
     }
-
-    btn.disabled = false;
-    btn.innerHTML = '<i data-lucide="image"></i> Copy Gambar';
-    lucide.createIcons();
 }
