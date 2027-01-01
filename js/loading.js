@@ -2,6 +2,10 @@ const AppLoading = {
     getScreen: function() {
         const screen = document.getElementById('appLoadingScreen');
         if (!screen) throw new Error('Komponen loading screen tidak ditemukan');
+        const institution = screen.querySelector('.app-loading-institution');
+        if (institution) {
+            screen.setAttribute('aria-label', `Memuat aplikasi, ${institution.textContent.trim()}`);
+        }
         return screen;
     },
 

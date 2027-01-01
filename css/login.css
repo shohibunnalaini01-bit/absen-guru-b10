@@ -118,18 +118,6 @@ body {
   margin: 0;
 }
 
-.login-institution {
-  margin: 22px 0 0;
-  padding-top: 14px;
-  border-top: 1px solid rgba(16, 185, 129, 0.14);
-  color: var(--primary-deep);
-  font-size: 0.76rem;
-  font-weight: 600;
-  line-height: 1.5;
-  letter-spacing: 0.04em;
-  text-align: center;
-}
-
 /* INPUT */
 .form-group {
   margin-bottom: 18px;
