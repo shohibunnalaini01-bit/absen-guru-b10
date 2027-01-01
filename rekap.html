@@ -19,9 +19,15 @@
 </head>
 <body>
 
-  <div id="appLoadingScreen" class="app-loading-screen" role="status" aria-label="Memuat aplikasi" aria-hidden="false">
+  <div id="appLoadingScreen" class="app-loading-screen" role="status" aria-label="Memuat aplikasi" aria-hidden="false" aria-busy="true">
     <div class="app-loading-indicator">
-      <span class="app-loading-spinner" aria-hidden="true"></span>
+      <svg class="app-loading-rings" viewBox="0 0 156 156" aria-hidden="true" focusable="false">
+        <circle class="app-loading-ring app-loading-ring--inner" cx="78" cy="78" r="39"></circle>
+        <circle class="app-loading-ring app-loading-ring--mid-inner" cx="78" cy="78" r="46"></circle>
+        <circle class="app-loading-ring app-loading-ring--middle" cx="78" cy="78" r="53"></circle>
+        <circle class="app-loading-ring app-loading-ring--mid-outer" cx="78" cy="78" r="60"></circle>
+        <circle class="app-loading-ring app-loading-ring--outer" cx="78" cy="78" r="67"></circle>
+      </svg>
       <img class="app-loading-logo" src="assets/logo.png" alt="">
     </div>
     <p class="app-loading-institution">MMU Ranting B-10 Patereman</p>

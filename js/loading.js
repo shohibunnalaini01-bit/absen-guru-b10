@@ -13,11 +13,13 @@ const AppLoading = {
         const screen = this.getScreen();
         screen.classList.remove('is-hidden');
         screen.setAttribute('aria-hidden', 'false');
+        screen.setAttribute('aria-busy', 'true');
     },
 
     hide: function() {
         const screen = this.getScreen();
         screen.classList.add('is-hidden');
         screen.setAttribute('aria-hidden', 'true');
+        screen.setAttribute('aria-busy', 'false');
     }
 };

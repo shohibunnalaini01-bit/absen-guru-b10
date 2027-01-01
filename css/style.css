@@ -1060,71 +1060,70 @@ input[type="checkbox"] { accent-color: var(--primary); }
 
 .app-loading-indicator {
   position: relative;
-  width: 132px;
-  height: 132px;
+  width: 156px;
+  height: 156px;
   display: grid;
   place-items: center;
 }
 
-.app-loading-spinner {
+.app-loading-rings {
   position: absolute;
-  inset: 10px;
-  background: conic-gradient(
-    from 12deg,
-    var(--primary) 0deg 48deg,
-    transparent 48deg 76deg,
-    var(--accent) 76deg 132deg,
-    transparent 132deg 166deg,
-    var(--primary-dark) 166deg 222deg,
-    transparent 222deg 252deg,
-    var(--accent-hover) 252deg 310deg,
-    transparent 310deg 360deg
-  );
-  border-radius: 50%;
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
-  animation: appLoadingSpin 2.4s linear infinite;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
 }
 
-.app-loading-spinner::before,
-.app-loading-spinner::after {
-  position: absolute;
-  inset: 10px;
-  border-radius: 50%;
-  background: conic-gradient(
-    from 24deg,
-    var(--accent) 0deg 42deg,
-    transparent 42deg 88deg,
-    var(--primary) 88deg 142deg,
-    transparent 142deg 196deg,
-    var(--accent-hover) 196deg 250deg,
-    transparent 250deg 300deg,
-    var(--primary-dark) 300deg 338deg,
-    transparent 338deg 360deg
-  );
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
-  content: '';
-  animation: appLoadingSpin 1.8s linear infinite reverse;
+.app-loading-ring {
+  fill: none;
+  stroke-linecap: round;
+  transform-box: view-box;
+  transform-origin: center;
+  animation: appLoadingRingSpin 8s linear infinite;
 }
 
-.app-loading-spinner::after {
-  inset: -10px;
-  background: conic-gradient(
-    from 8deg,
-    var(--primary-dark) 0deg 34deg,
-    transparent 34deg 60deg,
-    var(--accent) 60deg 100deg,
-    transparent 100deg 144deg,
-    var(--primary) 144deg 184deg,
-    transparent 184deg 224deg,
-    var(--accent-hover) 224deg 274deg,
-    transparent 274deg 320deg,
-    var(--primary-dark) 320deg 346deg,
-    transparent 346deg 360deg
-  );
-  animation-duration: 3.2s;
-  animation-direction: normal;
+.app-loading-ring--inner {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 68 14 3 18 31 22 4 76;
+  stroke-dashoffset: 13;
+  animation-duration: 7.4s;
+  animation-direction: reverse;
+}
+
+.app-loading-ring--mid-inner {
+  stroke: var(--primary);
+  stroke-width: 3;
+  stroke-dasharray: 92 24 11 7 2 19 39 83;
+  stroke-dashoffset: 37;
+  animation-duration: 5.8s;
+}
+
+.app-loading-ring--middle {
+  stroke: #34d399;
+  stroke-width: 1.25;
+  stroke-dasharray: 9 5 57 23 3 34 16 101;
+  stroke-dashoffset: 68;
+  animation-duration: 11.2s;
+  animation-direction: reverse;
+}
+
+.app-loading-ring--mid-outer {
+  stroke: var(--accent-hover);
+  stroke-width: 3.5;
+  stroke-dasharray: 5 4 54 18 2 31 76 12 11 64;
+  stroke-dashoffset: 29;
+  animation-duration: 9.1s;
+}
+
+.app-loading-ring--outer {
+  stroke: var(--primary-dark);
+  stroke-width: 2;
+  stroke-dasharray: 110 16 9 43 5 20 1 73;
+  stroke-dashoffset: 92;
+  animation-duration: 14s;
+  animation-direction: reverse;
 }
 
 .app-loading-logo {
@@ -1151,15 +1150,13 @@ input[type="checkbox"] { accent-color: var(--primary); }
   text-align: center;
 }
 
-@keyframes appLoadingSpin {
+@keyframes appLoadingRingSpin {
   to { transform: rotate(360deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .app-loading-screen { transition: none; }
-  .app-loading-spinner,
-  .app-loading-spinner::before,
-  .app-loading-spinner::after { animation-duration: 2.4s; }
+  .app-loading-ring { animation-duration: 2.4s; }
 }
 
 /* ============================================================
