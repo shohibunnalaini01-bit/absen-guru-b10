@@ -99,6 +99,7 @@ let examPeriods = [];
 let examDayRows = [];
 let examAttendanceRows = [];
 let selectedExamPeriodId = null;
+let editingExamRoomId = null;
 
 async function setupExamManagement(session) {
     const tabButton = document.querySelector('.tab-btn[data-tab="tab-ujian"]');
@@ -108,6 +109,8 @@ async function setupExamManagement(session) {
     const examElements = [
         ['ruangUjianForm', document.getElementById('ruangUjianForm')],
         ['ruangUjianNama', document.getElementById('ruangUjianNama')],
+        ['ruangUjianSaveButton', document.getElementById('ruangUjianSaveButton')],
+        ['ruangUjianCancelEditButton', document.getElementById('ruangUjianCancelEditButton')],
         ['ruangUjianKelasOptions', document.getElementById('ruangUjianKelasOptions')],
         ['ruangUjianTable', document.getElementById('ruangUjianTable')],
         ['examPeriodFilter', document.getElementById('examPeriodFilter')],
@@ -123,11 +126,17 @@ async function setupExamManagement(session) {
 
     tabButton.hidden = false;
     tabContent.hidden = false;
-    document.getElementById('ruangUjianForm').addEventListener('submit', event => addExamRoom(event, session));
+    document.getElementById('ruangUjianForm').addEventListener('submit', event => saveExamRoom(event, session));
     document.getElementById('ruangUjianTable').addEventListener('click', event => {
-        const button = event.target.closest('[data-delete-exam-room]');
-        if (button) deleteExamRoom(button.dataset.deleteExamRoom, button.dataset.roomName, session);
+        const editButton = event.target.closest('[data-edit-exam-room]');
+        if (editButton) {
+            beginEditExamRoom(editButton.dataset.editExamRoom, session);
+            return;
+        }
+        const deleteButton = event.target.closest('[data-delete-exam-room]');
+        if (deleteButton) deleteExamRoom(deleteButton.dataset.deleteExamRoom, deleteButton.dataset.roomName, session);
     });
+    document.getElementById('ruangUjianCancelEditButton').addEventListener('click', resetExamRoomEditor);
     document.getElementById('examPeriodFilter').addEventListener('change', event => {
         selectedExamPeriodId = event.target.value;
         renderExamPlanner();
@@ -353,7 +362,12 @@ function renderExamRoomTable() {
                 .filter(Boolean)
                 .map(item => escapeExamHtml(`${item.nama}${item.tingkat ? ` (Tingkat ${item.tingkat})` : ''}`))
                 .join(', ') || '-'}</td>
-            <td class="action-col"><button type="button" class="btn-icon btn-icon-delete" data-delete-exam-room="${room.id}" data-room-name="${escapeExamHtml(room.nama_ruang)}" title="Hapus ruang"><i data-lucide="trash-2"></i></button></td>
+            <td class="action-col">
+                <div class="action-buttons">
+                    <button type="button" class="btn-icon btn-icon-edit" data-edit-exam-room="${escapeExamHtml(room.id)}" title="Edit ruang" aria-label="Edit ruang ${escapeExamHtml(room.nama_ruang)}"><i data-lucide="pencil"></i></button>
+                    <button type="button" class="btn-icon btn-icon-delete" data-delete-exam-room="${escapeExamHtml(room.id)}" data-room-name="${escapeExamHtml(room.nama_ruang)}" title="Hapus ruang" aria-label="Hapus ruang ${escapeExamHtml(room.nama_ruang)}"><i data-lucide="trash-2"></i></button>
+                </div>
+            </td>
         </tr>
     `).join('');
     lucide.createIcons();
@@ -548,13 +562,52 @@ async function saveExamPlan(card, session) {
     }
 }
 
-async function addExamRoom(event, session) {
+function beginEditExamRoom(id, session) {
+    if (!Auth.isLembagaAdmin(session)) return;
+    const room = examRoomRows.find(item => item.id === id);
+    if (!room) {
+        showToast('Data ruang ujian tidak ditemukan', 'error');
+        return;
+    }
+
+    const roomInput = document.getElementById('ruangUjianNama');
+    const saveButton = document.getElementById('ruangUjianSaveButton');
+    const cancelButton = document.getElementById('ruangUjianCancelEditButton');
+    if (!roomInput || !saveButton || !cancelButton) {
+        showToast('Form ruang ujian tidak tersedia', 'error');
+        return;
+    }
+
+    editingExamRoomId = room.id;
+    roomInput.value = room.nama_ruang || '';
+    const selectedClassIds = new Set((Array.isArray(room.kelas_ids) ? room.kelas_ids : []).map(String));
+    document.querySelectorAll('#ruangUjianKelasOptions input[name="ruangUjianKelas"]')
+        .forEach(input => { input.checked = selectedClassIds.has(input.value); });
+    saveButton.innerHTML = '<i data-lucide="save"></i> Simpan Perubahan';
+    cancelButton.hidden = false;
+    lucide.createIcons();
+    roomInput.focus();
+}
+
+function resetExamRoomEditor() {
+    const form = document.getElementById('ruangUjianForm');
+    const saveButton = document.getElementById('ruangUjianSaveButton');
+    const cancelButton = document.getElementById('ruangUjianCancelEditButton');
+    if (form) form.reset();
+    document.querySelectorAll('#ruangUjianKelasOptions input[name="ruangUjianKelas"]')
+        .forEach(input => { input.checked = false; });
+    editingExamRoomId = null;
+    if (saveButton) saveButton.innerHTML = '<i data-lucide="plus"></i> Simpan Ruang';
+    if (cancelButton) cancelButton.hidden = true;
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+async function saveExamRoom(event, session) {
     event.preventDefault();
     const roomInput = document.getElementById('ruangUjianNama');
-    const roomForm = document.getElementById('ruangUjianForm');
     const classIds = [...document.querySelectorAll('#ruangUjianKelasOptions input[name="ruangUjianKelas"]:checked')]
         .map(input => input.value);
-    if (!roomInput || !roomForm) {
+    if (!roomInput || !document.getElementById('ruangUjianForm')) {
         showToast('Form ruang ujian tidak tersedia', 'error');
         return;
     }
@@ -566,18 +619,24 @@ async function addExamRoom(event, session) {
     }
 
     try {
-        const { error } = await db.from('ruang_ujian').insert({
-            nama_ruang: namaRuang,
-            lembaga_id: session.lembaga_id,
-            kelas_ids: classIds
-        });
+        const result = editingExamRoomId
+            ? await db.from('ruang_ujian').update({ nama_ruang: namaRuang, kelas_ids: classIds })
+                .eq('id', editingExamRoomId)
+                .eq('lembaga_id', session.lembaga_id)
+            : await db.from('ruang_ujian').insert({
+                nama_ruang: namaRuang,
+                lembaga_id: session.lembaga_id,
+                kelas_ids: classIds
+            });
+        const { error } = result;
         if (error) throw error;
     } catch (error) {
-        showToast('Gagal menambahkan ruang: ' + error.message, 'error');
+        showToast(`${editingExamRoomId ? 'Gagal memperbarui' : 'Gagal menambahkan'} ruang: ` + error.message, 'error');
         return;
     }
-    roomForm.reset();
-    showToast('Ruang ujian berhasil ditambahkan', 'success');
+    const wasEditing = Boolean(editingExamRoomId);
+    resetExamRoomEditor();
+    showToast(wasEditing ? 'Ruang ujian berhasil diperbarui' : 'Ruang ujian berhasil ditambahkan', 'success');
     await refreshExamManagementData(session);
 }
 
@@ -596,6 +655,7 @@ function deleteExamRoom(id, name, session) {
                 showToast('Gagal menghapus ruang: ' + error.message, 'error');
                 return;
             }
+            if (editingExamRoomId === id) resetExamRoomEditor();
             close();
             showToast('Ruang ujian berhasil dihapus', 'success');
             await refreshExamManagementData(session);

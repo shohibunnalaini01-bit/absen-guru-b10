@@ -809,6 +809,13 @@ input[type="checkbox"] { accent-color: var(--primary); }
 
 .exam-room-form > .form-group { margin: 0; }
 
+.exam-room-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .exam-room-class-options {
   display: flex;
   flex-wrap: wrap;
@@ -838,8 +845,6 @@ input[type="checkbox"] { accent-color: var(--primary); }
 
 .exam-room-class-option input { accent-color: var(--primary); }
 .exam-room-class-option input:checked + span { color: var(--primary-deep); }
-.absen-exam-date-field { min-width: 220px; }
-
 .exam-planner-container,
 .exam-day-rooms {
   display: grid;

@@ -23,19 +23,8 @@ document.addEventListener('DOMContentLoaded', async function() {
     document.getElementById('tanggalAbsen').value = hasRequestedDate ? requestedDate : today;
 
     document.getElementById('btnLoadAbsen').addEventListener('click', loadAbsensi);
-    const examDateQuickField = document.getElementById('examDateQuickField');
-    const examDateQuickSelect = document.getElementById('tanggalUjianCepat');
-    if (Auth.isLembagaAdmin(session) && examDateQuickField && examDateQuickSelect) {
-        examDateQuickField.hidden = false;
-        examDateQuickSelect.addEventListener('change', async () => {
-            if (!examDateQuickSelect.value) return;
-            document.getElementById('tanggalAbsen').value = examDateQuickSelect.value;
-            await loadAbsensi();
-        });
-    }
     document.getElementById('btnHariIni').addEventListener('click', async function() {
         document.getElementById('tanggalAbsen').value = toLocalDateStr(new Date());
-        if (examDateQuickSelect) examDateQuickSelect.value = '';
         await loadAbsensi();
     });
     document.getElementById('btnSimpanAbsen').addEventListener('click', simpanSemuaAbsen);
@@ -43,7 +32,6 @@ document.addEventListener('DOMContentLoaded', async function() {
 
     try {
         await loadLembagaDropdown(session);
-        await loadExamDateOptions(session);
         await checkAbsenStatus();
         if (hasRequestedDate || Auth.isLembagaAdmin(session)) await loadAbsensi();
     } finally {
@@ -164,55 +152,9 @@ async function loadLembagaDropdown(session) {
         if (session.lembaga_id) select.value = session.lembaga_id;
 
         select.addEventListener('change', async () => {
-            await loadExamDateOptions(session);
             const tanggal = document.getElementById('tanggalAbsen').value;
             if (tanggal) await loadAbsensi();
         });
-    }
-}
-
-async function loadExamDateOptions(session) {
-    const field = document.getElementById('examDateQuickField');
-    const select = document.getElementById('tanggalUjianCepat');
-    if (!field || !select || !Auth.isLembagaAdmin(session)) return;
-
-    const lembagaId = session.lembaga_id;
-    const currentDate = document.getElementById('tanggalAbsen').value;
-    try {
-        const { data, error } = await db.from('hari_ujian')
-            .select('tanggal_mulai, tanggal_selesai, keterangan, lembaga_id')
-            .or(`lembaga_id.is.null,lembaga_id.eq.${lembagaId}`)
-            .order('tanggal_mulai');
-        if (error) throw error;
-
-        const dates = new Map();
-        (data || []).forEach(range => {
-            let date = new Date(`${range.tanggal_mulai}T00:00:00`);
-            const end = new Date(`${range.tanggal_selesai}T00:00:00`);
-            while (date <= end) {
-                const dateString = toLocalDateStr(date);
-                if (!dates.has(dateString)) dates.set(dateString, range.keterangan || 'Hari Ujian');
-                date.setDate(date.getDate() + 1);
-            }
-        });
-
-        select.innerHTML = '<option value="">Pilih tanggal ujian</option>' +
-            [...dates.entries()].map(([dateString, description]) => {
-                const date = new Date(`${dateString}T00:00:00`);
-                const masehi = date.toLocaleDateString('id-ID', {
-                    weekday: 'long',
-                    day: 'numeric',
-                    month: 'long',
-                    year: 'numeric'
-                });
-                const hijri = HijriCalendar.format(date);
-                return `<option value="${dateString}">${escapeExamText(masehi)} · ${escapeExamText(hijri)} H — ${escapeExamText(description)}</option>`;
-            }).join('');
-        select.value = dates.has(currentDate) ? currentDate : '';
-    } catch (error) {
-        console.error('Gagal memuat daftar tanggal ujian:', error);
-        select.innerHTML = '<option value="">Tanggal ujian gagal dimuat</option>';
-        showToast('Gagal memuat tanggal hari ujian: ' + error.message, 'error');
     }
 }
 
@@ -243,6 +185,23 @@ async function loadAbsensi() {
         document.getElementById('hijriDisplay').textContent = hijriDate;
 
         const dayIndex = new Date(tanggal + 'T00:00:00').getDay();
+        if (dayIndex === 5) {
+            showNoKbmMessage('Hari Libur', 'Hari Jumat');
+            return;
+        }
+
+        const hariLiburResult = await db.from('hari_libur')
+            .select('keterangan, lembaga_id')
+            .eq('tanggal', tanggal)
+            .or(`lembaga_id.is.null,lembaga_id.eq.${lembagaId}`);
+        if (hariLiburResult.error) throw hariLiburResult.error;
+        const liburBerlaku = (hariLiburResult.data || []).find(libur =>
+            !libur.lembaga_id || libur.lembaga_id === lembagaId
+        );
+        if (liburBerlaku) {
+            showNoKbmMessage('Hari Libur', liburBerlaku.keterangan || '');
+            return;
+        }
 
         const hariUjianResult = await db.from('hari_ujian')
             .select('keterangan, lembaga_id')
@@ -260,12 +219,6 @@ async function loadAbsensi() {
             } else {
                 showNoKbmMessage('Hari Ujian — Tidak Ada KBM', ujianBerlaku.keterangan || '');
             }
-            return;
-        }
-
-        // Hari Jumat tetap libur untuk KBM reguler.
-        if (dayIndex === 5) {
-            showNoKbmMessage('Hari Jumat - Libur');
             return;
         }
 
