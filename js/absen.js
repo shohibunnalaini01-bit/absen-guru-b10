@@ -493,9 +493,12 @@ async function loadExamAttendance(tanggal, lembagaId) {
     const classesById = new Map((classesResult.data || []).map(item => [item.id, item]));
     const attendanceByRoom = new Map((attendanceResult.data || []).map(record => [record.ruang_id, record]));
     const teachers = teachersResult.data || [];
-    const teacherOptions = teachers.map(teacher =>
+    const teacherOptions = {
+        teachersById: new Map(teachers.map(teacher => [teacher.id, teacher])),
+        html: teachers.map(teacher =>
         `<option value="${teacher.id}">${escapeExamText(teacher.nama)}</option>`
-    ).join('');
+        ).join('')
+    };
     const date = new Date(`${tanggal}T00:00:00`);
     const hijriDate = HijriCalendar.format(date);
     const masehiDate = date.toLocaleDateString('id-ID', {
@@ -574,6 +577,46 @@ async function loadExamAttendance(tanggal, lembagaId) {
 
 function renderExamMumtahinSlot(slot, record, teacherOptions) {
     const type = record?.[`mumtahin${slot}_tipe`] || (slot === 2 ? 'kosong' : 'guru');
+    const status = record?.[`mumtahin${slot}_status`] || 'hadir';
+    const guruId = record?.[`mumtahin${slot}_guru_id`] || '';
+    const silangName = record?.[`mumtahin${slot}_nama_silang`] || '';
+    const guruName = teacherOptions.teachersById.get(guruId)?.nama || 'Guru tidak ditemukan';
+    const statusOptions = ['hadir', 'izin', 'sakit', 'alpa'].map(value =>
+        `<option value="${value}"${status === value ? ' selected' : ''}>${value.charAt(0).toUpperCase() + value.slice(1)}</option>`
+    ).join('');
+
+    if (type === 'guru' && guruId) {
+        return `
+            <section class="exam-mumtahin-slot" data-exam-slot="${slot}">
+                <h4>Mumtahin ${slot}</h4>
+                <input type="hidden" data-exam-slot-type="${slot}" value="guru">
+                <div class="exam-guru-fields">
+                    <div class="exam-assigned-person">
+                        <strong>Guru Lembaga</strong>
+                        <span>${escapeExamText(guruName)}</span>
+                        <input type="hidden" data-exam-slot-guru="${slot}" value="${escapeExamText(guruId)}">
+                    </div>
+                    <label>Status Kehadiran
+                        <select data-exam-slot-status="${slot}">${statusOptions}</select>
+                    </label>
+                </div>
+                <div class="exam-cross-fields" hidden></div>
+            </section>`;
+    }
+
+    if (type === 'silang' && silangName) {
+        return `
+            <section class="exam-mumtahin-slot" data-exam-slot="${slot}">
+                <h4>Mumtahin ${slot}</h4>
+                <input type="hidden" data-exam-slot-type="${slot}" value="silang">
+                <div class="exam-guru-fields" hidden></div>
+                <div class="exam-cross-fields">
+                    <input type="hidden" data-exam-slot-cross="${slot}" value="${escapeExamText(silangName)}">
+                    <span class="exam-cross-badge">${escapeExamText(silangName)} · Penguji Luar / Tidak Masuk Absen Guru Internal</span>
+                </div>
+            </section>`;
+    }
+
     return `
         <section class="exam-mumtahin-slot" data-exam-slot="${slot}">
             <h4>Mumtahin ${slot}</h4>
@@ -587,16 +630,13 @@ function renderExamMumtahinSlot(slot, record, teacherOptions) {
             <div class="exam-guru-fields">
                 <label>Guru
                     <select data-exam-slot-guru="${slot}">
-                        <option value="">Pilih guru</option>${teacherOptions}
+                        <option value="">Pilih guru</option>${teacherOptions.html}
                     </select>
                 </label>
                 <label>Status Kehadiran
                     <select data-exam-slot-status="${slot}">
                         <option value="">Pilih status</option>
-                        <option value="hadir">Hadir</option>
-                        <option value="izin">Izin</option>
-                        <option value="sakit">Sakit</option>
-                        <option value="alpa">Alpa</option>
+                        ${statusOptions}
                     </select>
                 </label>
             </div>
@@ -604,7 +644,7 @@ function renderExamMumtahinSlot(slot, record, teacherOptions) {
                 <label>Nama Mumtahin Silang
                     <input type="text" data-exam-slot-cross="${slot}" maxlength="150" placeholder="Nama penguji luar">
                 </label>
-                <span class="exam-cross-badge">Mumtahin Silang — Tidak masuk rekap absensi guru internal</span>
+                <span class="exam-cross-badge">Penguji Luar / Tidak Masuk Absen Guru Internal</span>
             </div>
         </section>
     `;

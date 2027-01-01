@@ -824,19 +824,53 @@ input[type="checkbox"] { accent-color: var(--primary); }
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 7px 10px;
+  min-height: 40px;
+  padding: 8px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 999px;
+  border-radius: 9px;
   background: var(--bg-white);
   color: var(--text-main);
   font-size: 0.85rem;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .exam-room-class-option input { accent-color: var(--primary); }
 .exam-room-class-option input:checked + span { color: var(--primary-deep); }
 .absen-exam-date-field { min-width: 220px; }
+
+.exam-planner-container,
+.exam-day-rooms {
+  display: grid;
+  gap: 14px;
+}
+
+.exam-day-group {
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-white);
+  overflow: hidden;
+}
+
+.exam-day-group > summary {
+  padding: 15px 18px;
+  color: var(--primary-deep);
+  background: var(--bg-soft);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.exam-day-group > summary small {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.exam-day-rooms { padding: 16px; }
+.exam-plan-default-status { align-self: center; color: var(--text-secondary); font-size: 0.82rem; }
+.exam-plan-state { margin-right: auto; align-self: center; color: var(--text-secondary); font-size: 0.82rem; }
 
 .exam-attendance-container {
   display: grid;
@@ -906,6 +940,16 @@ input[type="checkbox"] { accent-color: var(--primary); }
   color: var(--text-main);
   font: inherit;
 }
+
+.exam-assigned-person {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  color: var(--text-main);
+  font-size: 0.82rem;
+}
+
+.exam-assigned-person span { font-weight: 600; }
 
 .exam-guru-fields,
 .exam-cross-fields {

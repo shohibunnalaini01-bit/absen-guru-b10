@@ -94,6 +94,9 @@ function handleTabs() {
 
 let examRoomRows = [];
 let examClassRows = [];
+let examTeacherRows = [];
+let examDayRows = [];
+let examAttendanceRows = [];
 
 async function setupExamManagement(session) {
     const tabButton = document.querySelector('.tab-btn[data-tab="tab-ujian"]');
@@ -104,7 +107,8 @@ async function setupExamManagement(session) {
         ['ruangUjianForm', document.getElementById('ruangUjianForm')],
         ['ruangUjianNama', document.getElementById('ruangUjianNama')],
         ['ruangUjianKelasOptions', document.getElementById('ruangUjianKelasOptions')],
-        ['ruangUjianTable', document.getElementById('ruangUjianTable')]
+        ['ruangUjianTable', document.getElementById('ruangUjianTable')],
+        ['jadwalMumtahinContainer', document.getElementById('jadwalMumtahinContainer')]
     ];
     const missingElements = examElements.filter(([, element]) => !element).map(([id]) => id);
     if (missingElements.length) {
@@ -120,6 +124,15 @@ async function setupExamManagement(session) {
     document.getElementById('ruangUjianTable').addEventListener('click', event => {
         const button = event.target.closest('[data-delete-exam-room]');
         if (button) deleteExamRoom(button.dataset.deleteExamRoom, button.dataset.roomName, session);
+    });
+    const planner = document.getElementById('jadwalMumtahinContainer');
+    planner.addEventListener('change', event => {
+        const typeSelect = event.target.closest('[data-plan-slot-type]');
+        if (typeSelect) updateExamPlannerSlot(typeSelect.closest('[data-plan-slot]'));
+    });
+    planner.addEventListener('click', async event => {
+        const button = event.target.closest('[data-save-exam-plan]');
+        if (button) await saveExamPlan(button.closest('[data-exam-plan-room]'), session);
     });
 
     await refreshExamManagementData(session);
@@ -146,18 +159,88 @@ function escapeExamHtml(value) {
 
 async function loadExamManagementData(session) {
     const lembagaId = session.lembaga_id;
-    const [roomResult, classResult] = await Promise.all([
+    const [roomResult, classResult, teacherResult, examDayResult] = await Promise.all([
         db.from('ruang_ujian').select('id, nama_ruang, kelas_ids').eq('lembaga_id', lembagaId).order('nama_ruang'),
-        db.from('kelas').select('id, nama, tingkat').eq('lembaga_id', lembagaId).order('tingkat').order('nama')
+        db.from('kelas').select('id, nama, tingkat').eq('lembaga_id', lembagaId).order('tingkat').order('nama'),
+        db.from('guru').select('id, nama').eq('lembaga_id', lembagaId).order('nama'),
+        db.from('hari_ujian')
+            .select('tanggal_mulai, tanggal_selesai, keterangan, lembaga_id')
+            .or(`lembaga_id.is.null,lembaga_id.eq.${lembagaId}`)
+            .order('tanggal_mulai')
     ]);
-    const failed = [roomResult, classResult].find(result => result.error);
+    const failed = [roomResult, classResult, teacherResult, examDayResult].find(result => result.error);
     if (failed) throw failed.error;
 
     examRoomRows = roomResult.data || [];
     examClassRows = classResult.data || [];
+    examTeacherRows = teacherResult.data || [];
+    examDayRows = getExamDayDates(examDayResult.data || [], lembagaId);
+    examAttendanceRows = [];
+
+    if (examRoomRows.length > 0 && examDayRows.length > 0) {
+        const attendanceRows = await fetchAllExamRows(db.from('absen_ujian')
+            .select('ruang_id, lembaga_id, tanggal, mumtahin1_tipe, mumtahin1_guru_id, mumtahin1_nama_silang, mumtahin1_status, mumtahin2_tipe, mumtahin2_guru_id, mumtahin2_nama_silang, mumtahin2_status')
+            .eq('lembaga_id', lembagaId)
+            .in('ruang_id', examRoomRows.map(room => room.id))
+            .gte('tanggal', examDayRows[0].tanggal)
+            .lte('tanggal', examDayRows[examDayRows.length - 1].tanggal)
+            .order('tanggal')
+            .order('ruang_id'));
+        const examDates = new Set(examDayRows.map(day => day.tanggal));
+        examAttendanceRows = attendanceRows.filter(record => examDates.has(record.tanggal));
+    }
 
     renderExamClassOptions();
     renderExamRoomTable();
+    renderExamPlanner();
+}
+
+function getExamDayDates(ranges, lembagaId) {
+    const dates = new Map();
+    ranges.forEach(range => {
+        if (range.lembaga_id && range.lembaga_id !== lembagaId) return;
+        let date = new Date(`${range.tanggal_mulai}T00:00:00`);
+        const end = new Date(`${range.tanggal_selesai}T00:00:00`);
+        while (date <= end) {
+            if (date.getDay() !== 5) {
+                const tanggal = toExamDateString(date);
+                if (!dates.has(tanggal)) dates.set(tanggal, range.keterangan || 'Hari Ujian');
+            }
+            date.setDate(date.getDate() + 1);
+        }
+    });
+    return [...dates.entries()]
+        .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
+        .map(([tanggal, keterangan]) => ({ tanggal, keterangan }));
+}
+
+function formatExamDate(tanggal) {
+    const date = new Date(`${tanggal}T00:00:00`);
+    return {
+        masehi: date.toLocaleDateString('id-ID', {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric'
+        }),
+        hijri: HijriCalendar.format(date)
+    };
+}
+
+function toExamDateString(date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+async function fetchAllExamRows(query) {
+    const rows = [];
+    const pageSize = 1000;
+    for (let from = 0; ; from += pageSize) {
+        const { data, error } = await query.range(from, from + pageSize - 1);
+        if (error) throw error;
+        const page = data || [];
+        rows.push(...page);
+        if (page.length < pageSize) return rows;
+    }
 }
 
 function renderExamClassOptions() {
@@ -199,6 +282,166 @@ function renderExamRoomTable() {
         </tr>
     `).join('');
     lucide.createIcons();
+}
+
+function renderExamPlanner() {
+    const container = document.getElementById('jadwalMumtahinContainer');
+    if (!container) return;
+    if (examRoomRows.length === 0) {
+        container.innerHTML = '<p class="empty-state">Buat ruang ujian terlebih dahulu untuk menyusun penugasan Mumtahin.</p>';
+        return;
+    }
+    if (examDayRows.length === 0) {
+        container.innerHTML = '<p class="empty-state">Belum ada tanggal Hari Ujian yang berlaku (selain Jumat).</p>';
+        return;
+    }
+
+    container.innerHTML = examDayRows.map((day, index) => {
+        const date = formatExamDate(day.tanggal);
+        return `
+            <details class="exam-day-group"${index === 0 ? ' open' : ''}>
+                <summary>${escapeExamHtml(date.masehi)}<small>${escapeExamHtml(date.hijri)} H · ${escapeExamHtml(day.keterangan)}</small></summary>
+                <div class="exam-day-rooms">
+                    ${examRoomRows.map(room => {
+                        const record = examAttendanceRows.find(item =>
+                            item.tanggal === day.tanggal && item.ruang_id === room.id
+                        );
+                        const classNames = (Array.isArray(room.kelas_ids) ? room.kelas_ids : [])
+                            .map(id => examClassRows.find(item => item.id === id))
+                            .filter(Boolean)
+                            .map(item => `${item.nama}${item.tingkat ? ` (Tingkat ${item.tingkat})` : ''}`)
+                            .join(', ');
+                        return `
+                            <article class="card exam-room-card" data-exam-plan-room="${escapeExamHtml(room.id)}" data-exam-plan-date="${day.tanggal}">
+                                <header class="exam-room-heading">
+                                    <h3>${escapeExamHtml(room.nama_ruang)}</h3>
+                                    <p class="exam-room-class-label">Kelas: ${escapeExamHtml(classNames || 'Belum ada kelas yang ditetapkan')}</p>
+                                </header>
+                                <div class="exam-mumtahin-grid">
+                                    ${renderExamPlannerSlot(1, record)}
+                                    ${renderExamPlannerSlot(2, record)}
+                                </div>
+                                <div class="exam-card-actions">
+                                    <span class="exam-plan-state">${record ? 'Rencana tersimpan' : 'Belum dijadwalkan'}</span>
+                                    <button type="button" class="btn btn-primary" data-save-exam-plan><i data-lucide="save"></i> Simpan Rencana</button>
+                                </div>
+                            </article>`;
+                    }).join('')}
+                </div>
+            </details>`;
+    }).join('');
+    container.querySelectorAll('[data-plan-slot]').forEach(updateExamPlannerSlot);
+    lucide.createIcons();
+}
+
+function renderExamPlannerSlot(slot, record) {
+    const type = record?.[`mumtahin${slot}_tipe`] || (slot === 2 ? 'kosong' : 'guru');
+    const selectedTeacher = record?.[`mumtahin${slot}_guru_id`] || '';
+    const crossName = record?.[`mumtahin${slot}_nama_silang`] || '';
+    return `
+        <section class="exam-mumtahin-slot" data-plan-slot="${slot}">
+            <h4>Mumtahin ${slot}</h4>
+            <label>Tipe Penguji
+                <select data-plan-slot-type>
+                    ${slot === 2 ? `<option value="kosong"${type === 'kosong' ? ' selected' : ''}>Tidak Ada / Kosong</option>` : ''}
+                    <option value="guru"${type === 'guru' ? ' selected' : ''}>Guru Lembaga</option>
+                    <option value="silang"${type === 'silang' ? ' selected' : ''}>Mumtahin Silang</option>
+                </select>
+            </label>
+            <div class="exam-guru-fields" data-plan-guru-fields>
+                <label>Guru
+                    <select data-plan-slot-guru>
+                        <option value="">Pilih guru</option>
+                        ${examTeacherRows.map(teacher =>
+                            `<option value="${escapeExamHtml(teacher.id)}"${selectedTeacher === teacher.id ? ' selected' : ''}>${escapeExamHtml(teacher.nama)}</option>`
+                        ).join('')}
+                    </select>
+                </label>
+                <span class="exam-plan-default-status">Status awal saat dijadwalkan: Hadir</span>
+            </div>
+            <div class="exam-cross-fields" data-plan-cross-fields>
+                <label>Nama Mumtahin Silang
+                    <input type="text" data-plan-slot-cross maxlength="150" placeholder="Nama penguji luar" value="${escapeExamHtml(crossName)}">
+                </label>
+                <span class="exam-cross-badge">Penguji Luar / Tidak Masuk Absen Guru Internal</span>
+            </div>
+        </section>`;
+}
+
+function updateExamPlannerSlot(slotElement) {
+    if (!slotElement) return;
+    const type = slotElement.querySelector('[data-plan-slot-type]').value;
+    slotElement.querySelector('[data-plan-guru-fields]').hidden = type !== 'guru';
+    slotElement.querySelector('[data-plan-cross-fields]').hidden = type !== 'silang';
+}
+
+async function saveExamPlan(card, session) {
+    if (!card || !Auth.isLembagaAdmin(session) || !session.lembaga_id) {
+        showToast('Tidak memiliki akses untuk menyimpan rencana Mumtahin', 'error');
+        return;
+    }
+
+    const assignment = {
+        ruang_id: card.dataset.examPlanRoom,
+        lembaga_id: session.lembaga_id,
+        tanggal: card.dataset.examPlanDate
+    };
+    const existingAssignment = examAttendanceRows.find(record =>
+        record.tanggal === assignment.tanggal && record.ruang_id === assignment.ruang_id
+    );
+    for (const slot of [1, 2]) {
+        const slotElement = card.querySelector(`[data-plan-slot="${slot}"]`);
+        const type = slotElement.querySelector('[data-plan-slot-type]').value;
+        assignment[`mumtahin${slot}_tipe`] = type;
+        assignment[`mumtahin${slot}_guru_id`] = null;
+        assignment[`mumtahin${slot}_nama_silang`] = null;
+        assignment[`mumtahin${slot}_status`] = null;
+
+        if (slot === 2 && type === 'kosong') continue;
+        if (type === 'guru') {
+            const guruId = slotElement.querySelector('[data-plan-slot-guru]').value;
+            if (!guruId || !examTeacherRows.some(teacher => teacher.id === guruId)) {
+                showToast(`Pilih guru untuk Mumtahin ${slot}`, 'warning');
+                return;
+            }
+            assignment[`mumtahin${slot}_guru_id`] = guruId;
+            const sameTeacher = existingAssignment?.[`mumtahin${slot}_tipe`] === 'guru' &&
+                existingAssignment[`mumtahin${slot}_guru_id`] === guruId;
+            assignment[`mumtahin${slot}_status`] = sameTeacher
+                ? existingAssignment[`mumtahin${slot}_status`] || 'hadir'
+                : 'hadir';
+        } else if (type === 'silang') {
+            const name = slotElement.querySelector('[data-plan-slot-cross]').value.trim();
+            if (!name) {
+                showToast(`Isi nama Mumtahin Silang ${slot}`, 'warning');
+                return;
+            }
+            assignment[`mumtahin${slot}_nama_silang`] = name;
+        } else {
+            showToast(`Tipe Mumtahin ${slot} tidak valid`, 'warning');
+            return;
+        }
+    }
+
+    const button = card.querySelector('[data-save-exam-plan]');
+    button.disabled = true;
+    try {
+        const { error } = await db.from('absen_ujian')
+            .upsert(assignment, { onConflict: 'tanggal,ruang_id' });
+        if (error) throw error;
+        const existingIndex = examAttendanceRows.findIndex(record =>
+            record.tanggal === assignment.tanggal && record.ruang_id === assignment.ruang_id
+        );
+        if (existingIndex < 0) examAttendanceRows.push(assignment);
+        else examAttendanceRows[existingIndex] = assignment;
+        card.querySelector('.exam-plan-state').textContent = 'Rencana tersimpan';
+        showToast('Rencana Mumtahin berhasil disimpan', 'success');
+    } catch (error) {
+        console.error('Gagal menyimpan rencana Mumtahin:', error);
+        showToast('Gagal menyimpan rencana Mumtahin: ' + error.message, 'error');
+    } finally {
+        button.disabled = false;
+    }
 }
 
 async function addExamRoom(event, session) {
