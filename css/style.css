@@ -846,6 +846,34 @@ input[type="checkbox"] { accent-color: var(--primary); }
   gap: 14px;
 }
 
+.exam-planner-period-filter {
+  max-width: 560px;
+  margin-bottom: 18px;
+}
+
+.exam-day-group > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.exam-day-title { min-width: 0; }
+
+.exam-day-status {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.exam-day-status--complete { color: #166534; background: #dcfce7; }
+.exam-day-status--partial { color: #92400e; background: #fef3c7; }
+.exam-day-status--pending { color: #475569; background: #e2e8f0; }
+
 .exam-day-group {
   border: 1px solid var(--border-color);
   border-radius: 14px;
@@ -866,6 +894,11 @@ input[type="checkbox"] { accent-color: var(--primary); }
   margin-top: 3px;
   color: var(--text-secondary);
   font-weight: 600;
+}
+
+@media (max-width: 600px) {
+  .exam-day-group > summary { align-items: flex-start; }
+  .exam-day-status { padding: 5px 8px; font-size: 0.7rem; }
 }
 
 .exam-day-rooms { padding: 16px; }

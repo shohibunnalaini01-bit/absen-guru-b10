@@ -95,8 +95,10 @@ function handleTabs() {
 let examRoomRows = [];
 let examClassRows = [];
 let examTeacherRows = [];
+let examPeriods = [];
 let examDayRows = [];
 let examAttendanceRows = [];
+let selectedExamPeriodId = null;
 
 async function setupExamManagement(session) {
     const tabButton = document.querySelector('.tab-btn[data-tab="tab-ujian"]');
@@ -108,6 +110,7 @@ async function setupExamManagement(session) {
         ['ruangUjianNama', document.getElementById('ruangUjianNama')],
         ['ruangUjianKelasOptions', document.getElementById('ruangUjianKelasOptions')],
         ['ruangUjianTable', document.getElementById('ruangUjianTable')],
+        ['examPeriodFilter', document.getElementById('examPeriodFilter')],
         ['jadwalMumtahinContainer', document.getElementById('jadwalMumtahinContainer')]
     ];
     const missingElements = examElements.filter(([, element]) => !element).map(([id]) => id);
@@ -124,6 +127,10 @@ async function setupExamManagement(session) {
     document.getElementById('ruangUjianTable').addEventListener('click', event => {
         const button = event.target.closest('[data-delete-exam-room]');
         if (button) deleteExamRoom(button.dataset.deleteExamRoom, button.dataset.roomName, session);
+    });
+    document.getElementById('examPeriodFilter').addEventListener('change', event => {
+        selectedExamPeriodId = event.target.value;
+        renderExamPlanner();
     });
     const planner = document.getElementById('jadwalMumtahinContainer');
     planner.addEventListener('change', event => {
@@ -174,7 +181,9 @@ async function loadExamManagementData(session) {
     examRoomRows = roomResult.data || [];
     examClassRows = classResult.data || [];
     examTeacherRows = teacherResult.data || [];
-    examDayRows = getExamDayDates(examDayResult.data || [], lembagaId);
+    examPeriods = getExamPeriods(examDayResult.data || [], lembagaId);
+    selectedExamPeriodId = resolveExamPeriodSelection(examPeriods, selectedExamPeriodId);
+    examDayRows = getExamDayDates(examPeriods);
     examAttendanceRows = [];
 
     if (examRoomRows.length > 0 && examDayRows.length > 0) {
@@ -195,27 +204,93 @@ async function loadExamManagementData(session) {
     renderExamPlanner();
 }
 
-function getExamDayDates(ranges, lembagaId) {
-    const dates = new Map();
-    ranges.forEach(range => {
+function getExamPeriods(ranges, lembagaId) {
+    return ranges.flatMap(range => {
         if (range.lembaga_id && range.lembaga_id !== lembagaId) return;
-        let date = new Date(`${range.tanggal_mulai}T00:00:00`);
+        const date = new Date(`${range.tanggal_mulai}T00:00:00`);
         const end = new Date(`${range.tanggal_selesai}T00:00:00`);
+        if (!Number.isFinite(date.getTime()) || !Number.isFinite(end.getTime()) || date > end) return;
+        const period = {
+            id: String(range.id || `${range.tanggal_mulai}|${range.tanggal_selesai}|${range.lembaga_id || 'global'}|${range.keterangan || ''}`),
+            keterangan: range.keterangan || 'Hari Ujian',
+            tanggal_mulai: range.tanggal_mulai,
+            tanggal_selesai: range.tanggal_selesai,
+            dates: []
+        };
         while (date <= end) {
             if (date.getDay() !== 5) {
-                const tanggal = toExamDateString(date);
-                if (!dates.has(tanggal)) dates.set(tanggal, range.keterangan || 'Hari Ujian');
+                period.dates.push({
+                    tanggal: toExamDateString(date),
+                    keterangan: period.keterangan
+                });
             }
             date.setDate(date.getDate() + 1);
         }
-    });
+        return period;
+    })
+        .sort((a, b) => b.tanggal_mulai.localeCompare(a.tanggal_mulai));
+}
+
+function resolveExamPeriodSelection(periods, currentSelection) {
+    if (currentSelection === 'all' || periods.some(period => period.id === currentSelection)) {
+        return currentSelection;
+    }
+    if (periods.length === 0) return 'all';
+
+    const today = toExamDateString(new Date());
+    const todayTime = Date.parse(`${today}T00:00:00`);
+    return [...periods].sort((a, b) => {
+        const distance = period => {
+            if (today < period.tanggal_mulai) return Date.parse(`${period.tanggal_mulai}T00:00:00`) - todayTime;
+            if (today > period.tanggal_selesai) return todayTime - Date.parse(`${period.tanggal_selesai}T00:00:00`);
+            return 0;
+        };
+        const distanceDifference = distance(a) - distance(b);
+        if (distanceDifference !== 0) return distanceDifference;
+        const aUpcoming = a.tanggal_mulai > today;
+        const bUpcoming = b.tanggal_mulai > today;
+        if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1;
+        return b.tanggal_mulai.localeCompare(a.tanggal_mulai);
+    })[0].id;
+}
+
+function getExamDayDates(periods) {
+    const dates = new Map();
+    periods.forEach(period => period.dates.forEach(day => {
+        if (!dates.has(day.tanggal)) dates.set(day.tanggal, new Set());
+        dates.get(day.tanggal).add(day.keterangan);
+    }));
     return [...dates.entries()]
         .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
-        .map(([tanggal, keterangan]) => ({ tanggal, keterangan }));
+        .map(([tanggal, names]) => ({ tanggal, keterangan: [...names].join(' · ') }));
+}
+
+function getVisibleExamDayDates() {
+    if (selectedExamPeriodId === 'all') return examDayRows;
+    return examPeriods.find(period => period.id === selectedExamPeriodId)?.dates || [];
+}
+
+function formatExamPeriodDate(tanggal) {
+    return new Date(`${tanggal}T00:00:00`).toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric'
+    });
+}
+
+function renderExamPeriodFilter() {
+    const filter = document.getElementById('examPeriodFilter');
+    if (!filter) return;
+    filter.innerHTML = `<option value="all">Semua Periode Ujian</option>` + examPeriods.map(period => {
+        const range = `${formatExamPeriodDate(period.tanggal_mulai)} – ${formatExamPeriodDate(period.tanggal_selesai)}`;
+        return `<option value="${escapeExamHtml(period.id)}">${escapeExamHtml(period.keterangan)} (${escapeExamHtml(range)})</option>`;
+    }).join('');
+    filter.value = selectedExamPeriodId;
 }
 
 function formatExamDate(tanggal) {
     const date = new Date(`${tanggal}T00:00:00`);
+    const hijri = HijriCalendar.format(date).replace(/\s+H$/i, '');
     return {
         masehi: date.toLocaleDateString('id-ID', {
             weekday: 'long',
@@ -223,7 +298,7 @@ function formatExamDate(tanggal) {
             month: 'long',
             year: 'numeric'
         }),
-        hijri: HijriCalendar.format(date)
+        hijri
     };
 }
 
@@ -287,20 +362,26 @@ function renderExamRoomTable() {
 function renderExamPlanner() {
     const container = document.getElementById('jadwalMumtahinContainer');
     if (!container) return;
+    renderExamPeriodFilter();
     if (examRoomRows.length === 0) {
         container.innerHTML = '<p class="empty-state">Buat ruang ujian terlebih dahulu untuk menyusun penugasan Mumtahin.</p>';
         return;
     }
-    if (examDayRows.length === 0) {
+    const visibleDays = getVisibleExamDayDates();
+    if (visibleDays.length === 0) {
         container.innerHTML = '<p class="empty-state">Belum ada tanggal Hari Ujian yang berlaku (selain Jumat).</p>';
         return;
     }
 
-    container.innerHTML = examDayRows.map((day, index) => {
+    container.innerHTML = visibleDays.map((day, index) => {
         const date = formatExamDate(day.tanggal);
+        const status = getExamDayStatus(day.tanggal);
         return `
             <details class="exam-day-group"${index === 0 ? ' open' : ''}>
-                <summary>${escapeExamHtml(date.masehi)}<small>${escapeExamHtml(date.hijri)} H · ${escapeExamHtml(day.keterangan)}</small></summary>
+                <summary>
+                    <span class="exam-day-title">${escapeExamHtml(date.masehi)}<small>${escapeExamHtml(date.hijri)} H · ${escapeExamHtml(day.keterangan)}</small></span>
+                    <span class="exam-day-status exam-day-status--${status.className}">${status.label}</span>
+                </summary>
                 <div class="exam-day-rooms">
                     ${examRoomRows.map(room => {
                         const record = examAttendanceRows.find(item =>
@@ -332,6 +413,29 @@ function renderExamPlanner() {
     }).join('');
     container.querySelectorAll('[data-plan-slot]').forEach(updateExamPlannerSlot);
     lucide.createIcons();
+}
+
+function getExamDayStatus(tanggal) {
+    const records = examAttendanceRows.filter(record => record.tanggal === tanggal);
+    const completeRooms = records.filter(record => {
+        const firstAssigned = isExamProctorAssigned(record, 1);
+        const secondType = record.mumtahin2_tipe;
+        const secondAssigned = secondType === 'kosong' || isExamProctorAssigned(record, 2);
+        return firstAssigned && secondAssigned;
+    }).length;
+
+    if (examRoomRows.length > 0 && completeRooms === examRoomRows.length) {
+        return { className: 'complete', label: '✓ Sudah Diisi' };
+    }
+    if (records.length > 0) return { className: 'partial', label: 'Sebagian' };
+    return { className: 'pending', label: 'Belum Diisi' };
+}
+
+function isExamProctorAssigned(record, slot) {
+    const type = record[`mumtahin${slot}_tipe`];
+    if (type === 'guru') return Boolean(record[`mumtahin${slot}_guru_id`]);
+    if (type === 'silang') return Boolean(record[`mumtahin${slot}_nama_silang`]?.trim());
+    return false;
 }
 
 function renderExamPlannerSlot(slot, record) {
