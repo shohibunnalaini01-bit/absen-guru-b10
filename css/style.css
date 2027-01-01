@@ -826,6 +826,59 @@ input[type="checkbox"] { accent-color: var(--primary); }
   display: none !important;
 }
 
+.exam-class-list {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.exam-class-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.8fr) minmax(180px, 1.2fr) minmax(180px, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-white);
+}
+
+.exam-class-row-heading {
+  padding-block: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.exam-class-name {
+  font-weight: 700;
+}
+
+.exam-class-row input,
+.exam-class-row select {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  background: var(--bg-soft);
+  color: var(--text-main);
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+}
+
+.exam-class-row input:focus,
+.exam-class-row select:focus {
+  outline: none;
+  border-color: var(--primary);
+  background: #ffffff;
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.14);
+}
+
 .exam-schedule-form .exam-schedule-submit {
   grid-column: 1 / -1;
   justify-self: start;
@@ -3477,6 +3530,19 @@ input[type="checkbox"] { accent-color: var(--primary); }
 @media (max-width: 768px) {
   .exam-schedule-form {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .exam-class-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .exam-class-row > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .exam-class-row-heading {
+    display: none;
   }
 
   .exam-schedule-form .exam-schedule-submit {

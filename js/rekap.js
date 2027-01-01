@@ -1,7 +1,7 @@
 // js/rekap.js
 // Rekap Laporan — SEMUA STATUS DIHITUNG PER JAM (slot), kecuali HK (per hari)
-// - HK        = hari kerja efektif (bukan Jumat, bukan libur, bukan ujian)
-// - Jam       = jumlah jam selama hari kerja (slot jadwal × hari efektif)
+// - HK        = hari kerja efektif (bukan Jumat/libur/ujian atau hari tanpa kelas terpilih)
+// - Jam       = jumlah jam selama hari kerja (slot kelas terpilih × hari efektif)
 // - Hadir     = jumlah record absen berstatus hadir (tanpa jam tambahan pengganti)
 // - Tambahan  = jumlah jam saat guru menggantikan guru lain
 // - Sakit/Izin/Alpha = jumlah record absen berstatus tsb (per jam juga)
@@ -22,6 +22,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 
     try {
         await loadLembagaDropdown(session);
+        await setupRekapClassFilter(session);
         setBulanIni();
         await loadRekap();
 
@@ -282,15 +283,17 @@ async function loadExamRecap(session) {
     summaryBody.innerHTML = '<tr><td colspan="7" class="empty-state">Memuat rekap mumtahin...</td></tr>';
 
     try {
-        const schedules = await fetchAllRows(
+        const selectedClassIds = getSelectedRekapClassIds();
+        const schedules = selectedClassIds.length ? await fetchAllRows(
             db.from('jadwal_ujian')
                 .select('id, tanggal, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_tempat, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama_ruang)')
                 .eq('lembaga_id', session.lembaga_id)
                 .gte('tanggal', start)
                 .lte('tanggal', end)
+                .in('kelas_id', selectedClassIds)
                 .order('tanggal')
                 .order('mata_pelajaran')
-        );
+        ) : [];
         const scheduleIds = schedules.map(schedule => schedule.id);
         const attendancePromise = scheduleIds.length
             ? fetchAllRows(db.from('absen_ujian')
@@ -520,10 +523,13 @@ let lastRekapRows = [];
 let lastAbsenByGuru = {};
 let lastJadwalDetail = {};
 let lastEffectiveByLembaga = {};
+let lastEffectiveByGuru = {};
 let lastGuruMap = {};
 let lastJamTambahanByGuru = {};
 let lastExamHistoryRows = [];
 let lastExamMumtahinStats = [];
+let rekapClassRows = [];
+let rekapClassFilterError = '';
 
 /* ========================
    LOAD DATA
@@ -534,6 +540,91 @@ async function loadLembagaDropdown(session) {
     select.innerHTML = '<option value="">Semua Lembaga</option>';
     if (data) data.forEach(l => select.innerHTML += `<option value="${l.id}">${l.kode} - ${l.nama}</option>`);
     if (session.lembaga_id) select.value = session.lembaga_id;
+}
+
+async function setupRekapClassFilter(session) {
+    const options = document.getElementById('rekapClassOptions');
+    try {
+        await loadRekapClassOptions(session);
+    } catch (error) {
+        console.error('Gagal memuat daftar kelas rekap:', error);
+        rekapClassRows = [];
+        rekapClassFilterError = error.message;
+        renderRekapClassOptions();
+        showToast('Gagal memuat daftar kelas: ' + error.message, 'error');
+    }
+
+    document.getElementById('btnPilihSemuaKelas').addEventListener('click', async () => {
+        options.querySelectorAll('[data-rekap-class]').forEach(input => { input.checked = true; });
+        await reloadRekapForClassFilter(session);
+    });
+    options.addEventListener('change', async event => {
+        if (event.target.matches('[data-rekap-class]')) await reloadRekapForClassFilter(session);
+    });
+    document.getElementById('rekapLembaga').addEventListener('change', async () => {
+        try {
+            await loadRekapClassOptions(session);
+        } catch (error) {
+            console.error('Gagal memuat daftar kelas rekap:', error);
+            rekapClassRows = [];
+            rekapClassFilterError = error.message;
+            renderRekapClassOptions();
+            showToast('Gagal memuat daftar kelas: ' + error.message, 'error');
+        }
+        await reloadRekapForClassFilter(session);
+    });
+}
+
+async function loadRekapClassOptions(session) {
+    const lembagaFilter = document.getElementById('rekapLembaga').value;
+    let query = db.from('kelas')
+        .select('id, nama, tingkat, lembaga_id, lembaga(kode)')
+        .order('lembaga_id')
+        .order('tingkat')
+        .order('nama');
+    if (session.lembaga_id) query = query.eq('lembaga_id', session.lembaga_id);
+    else if (lembagaFilter) query = query.eq('lembaga_id', lembagaFilter);
+
+    rekapClassRows = await fetchAllRows(query);
+    rekapClassFilterError = '';
+    renderRekapClassOptions();
+}
+
+function renderRekapClassOptions() {
+    const options = document.getElementById('rekapClassOptions');
+    if (rekapClassFilterError) {
+        options.innerHTML = `<p class="empty-state">Gagal memuat daftar kelas: ${escapeExamHtml(rekapClassFilterError)}</p>`;
+        return;
+    }
+    if (rekapClassRows.length === 0) {
+        options.innerHTML = '<p class="empty-state">Belum ada kelas pada lembaga ini.</p>';
+        return;
+    }
+
+    const showLembaga = !document.getElementById('rekapLembaga').value && !Auth.getSession().lembaga_id;
+    options.innerHTML = rekapClassRows.map(item => {
+        const tingkat = item.tingkat ? ` (Tingkat ${item.tingkat})` : '';
+        const lembaga = Array.isArray(item.lembaga) ? item.lembaga[0] : item.lembaga;
+        const prefix = showLembaga && lembaga?.kode ? `${lembaga.kode} · ` : '';
+        return `<label class="rekap-class-option">
+            <input type="checkbox" data-rekap-class="${escapeExamHtml(item.id)}" checked>
+            <span>${escapeExamHtml(prefix + item.nama + tingkat)}</span>
+        </label>`;
+    }).join('');
+}
+
+function getSelectedRekapClassIds() {
+    return [...document.querySelectorAll('#rekapClassOptions [data-rekap-class]:checked')]
+        .map(input => input.dataset.rekapClass);
+}
+
+async function reloadRekapForClassFilter(session) {
+    await loadRekap();
+    if (Auth.isLembagaAdmin(session) &&
+        document.getElementById('rekapUjianStart').value &&
+        document.getElementById('rekapUjianEnd').value) {
+        await loadExamRecap(session);
+    }
 }
 
 async function loadRekap() {
@@ -550,6 +641,8 @@ async function loadRekap() {
 
     try {
         const lembagaFilter = document.getElementById('rekapLembaga').value;
+        const selectedClassIds = getSelectedRekapClassIds();
+        const selectedClassSet = new Set(selectedClassIds);
 
         // 1. Data guru
         let guruQuery = db.from('guru').select('id, nama, lembaga_id, lembaga(kode)').order('nama');
@@ -563,7 +656,7 @@ async function loadRekap() {
             lastGuruMap[g.id] = { nama: g.nama, lembaga: g.lembaga ? g.lembaga.kode : '-' };
         });
 
-        // 2. Absen — PAGINATED
+        // 2. Absen — kelas yang tidak dipilih disaring setelah jadwal dimuat
         const selectedGuruIds = [...guruIds];
         const absenData = selectedGuruIds.length
             ? await fetchAllRows(
@@ -591,34 +684,46 @@ async function loadRekap() {
         const ujianData = await fetchAllRows(ujianQuery);
 
         let jadwalUjianData = [];
-        if (session.role === 'superadmin' || session.lembaga_id) {
-            let jadwalUjianQuery = db.from('jadwal_ujian').select('tanggal, lembaga_id')
+        if ((session.role === 'superadmin' || session.lembaga_id) && selectedClassIds.length) {
+            let jadwalUjianQuery = db.from('jadwal_ujian').select('tanggal, lembaga_id, kelas_id')
                 .gte('tanggal', startStr).lte('tanggal', endStr);
             if (session.lembaga_id) jadwalUjianQuery = jadwalUjianQuery.eq('lembaga_id', session.lembaga_id);
             else if (lembagaFilter) jadwalUjianQuery = jadwalUjianQuery.eq('lembaga_id', lembagaFilter);
+            jadwalUjianQuery = jadwalUjianQuery.in('kelas_id', selectedClassIds);
             jadwalUjianData = await fetchAllRows(jadwalUjianQuery);
         }
 
         // 4. Jadwal mingguan
-        const jadwalData = selectedGuruIds.length
+        const jadwalRows = selectedGuruIds.length && selectedClassIds.length
             ? await fetchAllRows(
-                db.from('jadwal').select('id, guru_id, hari, rombel(nama), jam_pelajaran(jam_ke, jam_mulai, jam_selesai)')
+                db.from('jadwal').select('id, guru_id, hari, rombel(nama, kelas_id), jam_pelajaran(jam_ke, jam_mulai, jam_selesai)')
                   .in('guru_id', selectedGuruIds)
             )
             : [];
+        const jadwalData = jadwalRows.filter(jadwal => {
+            const rombel = Array.isArray(jadwal.rombel) ? jadwal.rombel[0] : jadwal.rombel;
+            return rombel && selectedClassSet.has(rombel.kelas_id);
+        });
+        const selectedJadwalIds = new Set(jadwalData.map(jadwal => jadwal.id));
         const slotsByGuruDay = {};
         lastJadwalDetail = {};
+        const scheduledDaysByLembaga = {};
+        const teacherLembagaById = new Map(guruData.map(teacher => [teacher.id, teacher.lembaga_id]));
         jadwalData.forEach(j => {
+            const rombel = Array.isArray(j.rombel) ? j.rombel[0] : j.rombel;
             lastJadwalDetail[j.id] = {
                 hari: j.hari,
                 jamKe: j.jam_pelajaran ? j.jam_pelajaran.jam_ke : null,
                 jamMulai: j.jam_pelajaran ? j.jam_pelajaran.jam_mulai : null,
                 jamSelesai: j.jam_pelajaran ? j.jam_pelajaran.jam_selesai : null,
-                rombel: j.rombel ? j.rombel.nama : '-'
+                rombel: rombel ? rombel.nama : '-'
             };
             if (guruIds.has(j.guru_id)) {
                 if (!slotsByGuruDay[j.guru_id]) slotsByGuruDay[j.guru_id] = {};
                 slotsByGuruDay[j.guru_id][j.hari] = (slotsByGuruDay[j.guru_id][j.hari] || 0) + 1;
+                const lembagaId = teacherLembagaById.get(j.guru_id);
+                if (!scheduledDaysByLembaga[lembagaId]) scheduledDaysByLembaga[lembagaId] = new Set();
+                scheduledDaysByLembaga[lembagaId].add(j.hari);
             }
         });
 
@@ -643,7 +748,7 @@ async function loadRekap() {
         // Index absen per guru
         lastAbsenByGuru = {};
         absenData.forEach(a => {
-            if (!guruIds.has(a.guru_id)) return;
+            if (!guruIds.has(a.guru_id) || !selectedJadwalIds.has(a.jadwal_id)) return;
             if (!lastAbsenByGuru[a.guru_id]) lastAbsenByGuru[a.guru_id] = [];
             lastAbsenByGuru[a.guru_id].push(a);
         });
@@ -651,6 +756,8 @@ async function loadRekap() {
         // 6. Hari efektif per lembaga (bukan Jumat, bukan libur, bukan ujian)
         const lembagaIds = [...new Set(guruData.map(g => g.lembaga_id))];
         lastEffectiveByLembaga = {};
+        lastEffectiveByGuru = {};
+        const allClassesSelected = selectedClassIds.length > 0 && selectedClassIds.length === rekapClassRows.length;
         for (const lid of lembagaIds) {
             const dates = [];
             let d = new Date(startStr + 'T00:00:00');
@@ -665,9 +772,11 @@ async function loadRekap() {
                     (!u.lembaga_id || u.lembaga_id === lid)
                 );
                 const isJadwalUjian = jadwalUjianData.some(exam =>
-                    exam.tanggal === ds && exam.lembaga_id === lid
+                    exam.tanggal === ds && exam.lembaga_id === lid && selectedClassSet.has(exam.kelas_id)
                 );
-                if (d.getDay() !== 5 && !isLibur && !isUjian && !isJadwalUjian) {
+                const hasSelectedClassSchedule = allClassesSelected ||
+                    (scheduledDaysByLembaga[lid] || new Set()).has(DAY_NAME[d.getDay()]);
+                if (d.getDay() !== 5 && !isLibur && !isUjian && !isJadwalUjian && hasSelectedClassSchedule) {
                     dates.push({ ds, dayName: DAY_NAME[d.getDay()] });
                 }
                 d.setDate(d.getDate() + 1);
@@ -677,13 +786,17 @@ async function loadRekap() {
 
         // 7. Rekap per guru — SEMUA STATUS PER JAM
         const rows = guruData.map(g => {
-            const effDates = lastEffectiveByLembaga[g.lembaga_id] || [];
+            const institutionDates = lastEffectiveByLembaga[g.lembaga_id] || [];
+            const slots = slotsByGuruDay[g.id] || {};
+            const effDates = allClassesSelected
+                ? institutionDates
+                : institutionDates.filter(date => (slots[date.dayName] || 0) > 0);
+            lastEffectiveByGuru[g.id] = effDates;
             const hk = effDates.length;
             const hkSet = new Set(effDates.map(e => e.ds));
 
             // Jam selama hari kerja = slot jadwal guru di setiap hari efektif
             let jamMaks = 0;
-            const slots = slotsByGuruDay[g.id] || {};
             effDates.forEach(e => { jamMaks += slots[e.dayName] || 0; });
 
             // === SEMUA STATUS DIHITUNG PER JAM (record) ===
@@ -780,9 +893,7 @@ function showDetailGuru(guruId) {
     const row = lastRekapRows.find(r => r.id === guruId);
     if (!info || !row) return;
 
-    const effectiveDates = new Set(
-        (lastEffectiveByLembaga[row.lembagaId] || []).map(date => date.ds)
-    );
+    const effectiveDates = new Set((lastEffectiveByGuru[guruId] || []).map(date => date.ds));
     const records = (lastAbsenByGuru[guruId] || []).filter(a => effectiveDates.has(a.tanggal)).map(a => {
         const jd = lastJadwalDetail[a.jadwal_id] || {};
         const dayName = jd.hari || DAY_NAME[new Date(a.tanggal + 'T00:00:00').getDay()] || '-';
@@ -804,7 +915,7 @@ function showDetailGuru(guruId) {
     records.sort((x, y) => x.tanggal.localeCompare(y.tanggal) || (x.jamKe ?? 99) - (y.jamKe ?? 99));
 
     const recordedDates = new Set(records.map(r => r.tanggal));
-    const tanpaKetDates = (lastEffectiveByLembaga[row.lembagaId] || [])
+    const tanpaKetDates = (lastEffectiveByGuru[guruId] || [])
         .filter(e => !recordedDates.has(e.ds))
         .map(e => ({ ds: e.ds, dayName: e.dayName }));
 

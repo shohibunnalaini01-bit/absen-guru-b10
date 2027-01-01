@@ -5,6 +5,40 @@
     margin-bottom: 30px;
 }
 
+.rekap-class-filter-card {
+    margin-bottom: 20px;
+}
+
+.rekap-class-filter-card .card-header {
+    gap: 12px;
+}
+
+.rekap-select-all {
+    flex: 0 0 auto;
+}
+
+.rekap-class-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.rekap-class-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-pill, 50px);
+    background: #ffffff;
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.rekap-class-option input {
+    margin: 0;
+}
+
 /* ========================
    STATISTIK RINGKASAN
 ======================== */
@@ -181,6 +215,11 @@
     .export-section .btn-success {
         width: 100%;
         justify-content: center;
+    }
+
+    .rekap-class-filter-card .card-header {
+        align-items: flex-start;
+        flex-direction: column;
     }
 }
 

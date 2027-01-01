@@ -303,14 +303,6 @@
                 <small class="text-muted" id="jadwalUjianHijri">Tanggal Hijriyah akan ditampilkan di sini</small>
               </div>
               <div class="form-group fg-md">
-                <label for="jadwalUjianKelas">Kelas / Tingkat</label>
-                <select id="jadwalUjianKelas" required><option value="">Memuat kelas...</option></select>
-              </div>
-              <div class="form-group fg-grow">
-                <label for="jadwalUjianMapel">Mata Pelajaran</label>
-                <input type="text" id="jadwalUjianMapel" placeholder="Nama mata pelajaran" required maxlength="120">
-              </div>
-              <div class="form-group fg-md">
                 <label for="jadwalUjianJenis">Jenis Ujian</label>
                 <select id="jadwalUjianJenis" required>
                   <option value="tulis">Tulis</option>
@@ -321,16 +313,11 @@
                 <label for="jadwalUjianMode">Mode Pelaksanaan</label>
                 <select id="jadwalUjianMode" required>
                   <option value="ruang">Per Ruang</option>
-                  <option value="kelas">Per Kelas / Rombel</option>
+                  <option value="kelas">Per Kelas</option>
                 </select>
               </div>
-              <div class="form-group fg-md" id="jadwalUjianRuangGroup">
-                <label for="jadwalUjianRuang">Ruang Ujian</label>
-                <select id="jadwalUjianRuang"><option value="">Pilih ruang</option></select>
-              </div>
-              <div class="form-group fg-md" id="jadwalUjianRombelGroup" hidden>
-                <label for="jadwalUjianRombel">Rombel (opsional)</label>
-                <select id="jadwalUjianRombel"><option value="">Seluruh rombel di kelas</option></select>
+              <div class="exam-class-list" id="jadwalUjianKelasRows">
+                <p class="empty-state">Memuat daftar kelas...</p>
               </div>
               <button type="submit" class="btn btn-primary exam-schedule-submit"><i data-lucide="plus"></i> Simpan Jadwal Ujian</button>
             </form>

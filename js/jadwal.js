@@ -108,7 +108,6 @@ async function setupExamManagement(session) {
     document.getElementById('jadwalUjianTanggal').addEventListener('change', renderExamHijriDate);
     document.getElementById('jadwalUjianJenis').addEventListener('change', syncExamScheduleMode);
     document.getElementById('jadwalUjianMode').addEventListener('change', syncExamScheduleMode);
-    document.getElementById('jadwalUjianKelas').addEventListener('change', updateExamRombelOptions);
     document.getElementById('ruangUjianTable').addEventListener('click', event => {
         const button = event.target.closest('[data-delete-exam-room]');
         if (button) deleteExamRoom(button.dataset.deleteExamRoom, button.dataset.roomName, session);
@@ -168,11 +167,10 @@ async function loadExamManagementData(session) {
     examClassRows = classResult.data || [];
     examRombelRows = rombelResult.data || [];
 
-    document.getElementById('jadwalUjianKelas').innerHTML = '<option value="">Pilih kelas</option>' +
-        examClassRows.map(item => `<option value="${item.id}">${escapeExamHtml(item.nama)}${item.tingkat ? ` (Tingkat ${escapeExamHtml(item.tingkat)})` : ''}</option>`).join('');
     document.getElementById('jadwalUjianRuang').innerHTML = '<option value="">Pilih ruang</option>' +
         examRoomRows.map(room => `<option value="${room.id}">${escapeExamHtml(room.nama_ruang)}</option>`).join('');
 
+    renderExamClassRows();
     renderExamRoomTable();
     renderExamScheduleTable(scheduleResult.data || []);
 }
@@ -219,31 +217,58 @@ function renderExamScheduleTable(schedules) {
     lucide.createIcons();
 }
 
-function updateExamRombelOptions() {
-    const kelasId = document.getElementById('jadwalUjianKelas').value;
-    const options = examRombelRows.filter(rombel => rombel.kelas_id === kelasId);
-    document.getElementById('jadwalUjianRombel').innerHTML =
-        '<option value="">Seluruh rombel di kelas</option>' +
-        options.map(rombel => `<option value="${rombel.id}">${escapeExamHtml(rombel.nama)}</option>`).join('');
+function renderExamClassRows() {
+    const container = document.getElementById('jadwalUjianKelasRows');
+    if (examClassRows.length === 0) {
+        container.innerHTML = '<p class="empty-state">Belum ada kelas pada lembaga ini.</p>';
+        return;
+    }
+
+    const mode = document.getElementById('jadwalUjianMode').value;
+    const previousValues = new Map([...container.querySelectorAll('[data-exam-class-id]')].map(row => [
+        row.dataset.examClassId,
+        {
+            subject: row.querySelector('[data-exam-subject]').value,
+            location: row.querySelector('[data-exam-location]').value,
+            mode: row.querySelector('[data-exam-location]').dataset.examLocationMode
+        }
+    ]));
+    container.innerHTML = `
+        <div class="exam-class-row exam-class-row-heading">
+            <span>Kelas / Tingkat</span>
+            <span>Nama Mata Pelajaran</span>
+            <span>${mode === 'ruang' ? 'Ruang Ujian' : 'Rombel'}</span>
+        </div>
+        ${examClassRows.map(item => {
+            const className = `${item.nama}${item.tingkat ? ` (Tingkat ${item.tingkat})` : ''}`;
+            const previous = previousValues.get(item.id);
+            const subject = previous?.subject || '';
+            const locationOptions = mode === 'ruang'
+                ? '<option value="">Pilih ruang</option>' + examRoomRows.map(room =>
+                    `<option value="${room.id}"${previous?.mode === mode && previous.location === room.id ? ' selected' : ''}>${escapeExamHtml(room.nama_ruang)}</option>`).join('')
+                : '<option value="">Seluruh rombel di kelas</option>' + examRombelRows
+                    .filter(rombel => rombel.kelas_id === item.id)
+                    .map(rombel => `<option value="${rombel.id}"${previous?.mode === mode && previous.location === rombel.id ? ' selected' : ''}>${escapeExamHtml(rombel.nama)}</option>`).join('');
+            return `<div class="exam-class-row" data-exam-class-id="${escapeExamHtml(item.id)}">
+                <label class="exam-class-name">${escapeExamHtml(className)}</label>
+                <input type="text" data-exam-subject maxlength="120" aria-label="Mata pelajaran untuk ${escapeExamHtml(className)}" placeholder="Nama mata pelajaran" value="${escapeExamHtml(subject)}">
+                <select data-exam-location data-exam-location-mode="${mode}" aria-label="${mode === 'ruang' ? 'Ruang ujian' : 'Rombel'} untuk ${escapeExamHtml(className)}">${locationOptions}</select>
+            </div>`;
+        }).join('')}
+    `;
 }
 
 function syncExamScheduleMode() {
     const jenis = document.getElementById('jadwalUjianJenis');
     const mode = document.getElementById('jadwalUjianMode');
-    const room = document.getElementById('jadwalUjianRuang');
-    const rombel = document.getElementById('jadwalUjianRombel');
     const isPraktek = jenis.value === 'praktek';
 
     if (isPraktek) mode.value = 'kelas';
     mode.disabled = isPraktek;
-    document.getElementById('jadwalUjianRuangGroup').hidden = mode.value !== 'ruang';
-    document.getElementById('jadwalUjianRombelGroup').hidden = mode.value !== 'kelas';
-    room.required = mode.value === 'ruang';
-    room.disabled = mode.value !== 'ruang';
-    rombel.disabled = mode.value !== 'kelas';
     document.getElementById('jadwalUjianModeHint').textContent = isPraktek
         ? 'Ujian praktek otomatis menggunakan mode per kelas/rombel dan tidak memilih ruang.'
         : 'Ujian tulis dapat dijadwalkan per ruang atau per kelas/rombel.';
+    renderExamClassRows();
 }
 
 function renderExamHijriDate() {
@@ -278,32 +303,35 @@ async function addExamSchedule(event, session) {
     if (!Auth.isLembagaAdmin(session)) return;
 
     const tanggal = document.getElementById('jadwalUjianTanggal').value;
-    const kelasId = document.getElementById('jadwalUjianKelas').value;
-    const mataPelajaran = document.getElementById('jadwalUjianMapel').value.trim();
     const jenis = document.getElementById('jadwalUjianJenis').value;
     const modeTempat = jenis === 'praktek' ? 'kelas' : document.getElementById('jadwalUjianMode').value;
-    const ruangId = modeTempat === 'ruang' ? document.getElementById('jadwalUjianRuang').value : null;
-    const rombelId = modeTempat === 'kelas' ? document.getElementById('jadwalUjianRombel').value || null : null;
+    const rows = [...document.querySelectorAll('#jadwalUjianKelasRows [data-exam-class-id]')];
+    const schedules = rows.map(row => {
+        const mataPelajaran = row.querySelector('[data-exam-subject]').value.trim();
+        const locationId = row.querySelector('[data-exam-location]').value;
+        return mataPelajaran ? {
+            lembaga_id: session.lembaga_id,
+            tanggal,
+            jam_ke: 1,
+            kelas_id: row.dataset.examClassId,
+            rombel_id: modeTempat === 'kelas' ? locationId || null : null,
+            mata_pelajaran: mataPelajaran,
+            jenis_ujian: jenis,
+            mode_tempat: modeTempat,
+            ruang_id: modeTempat === 'ruang' ? locationId || null : null
+        } : null;
+    }).filter(Boolean);
 
-    if (!tanggal || !kelasId || !mataPelajaran ||
-        !['tulis', 'praktek'].includes(jenis) || !['ruang', 'kelas'].includes(modeTempat) ||
-        (modeTempat === 'ruang' && !ruangId) || (jenis === 'praktek' && modeTempat !== 'kelas')) {
+    if (!tanggal || !['tulis', 'praktek'].includes(jenis) ||
+        !['ruang', 'kelas'].includes(modeTempat) || schedules.length === 0 ||
+        (modeTempat === 'ruang' && schedules.some(schedule => !schedule.ruang_id)) ||
+        (jenis === 'praktek' && modeTempat !== 'kelas')) {
         showToast('Lengkapi data jadwal ujian dengan benar', 'warning');
         return;
     }
 
     try {
-        const { error } = await db.from('jadwal_ujian').insert({
-            lembaga_id: session.lembaga_id,
-            tanggal,
-            jam_ke: 1,
-            kelas_id: kelasId,
-            rombel_id: rombelId,
-            mata_pelajaran: mataPelajaran,
-            jenis_ujian: jenis,
-            mode_tempat: modeTempat,
-            ruang_id: ruangId
-        });
+        const { error } = await db.from('jadwal_ujian').insert(schedules);
         if (error) throw error;
     } catch (error) {
         showToast('Gagal membuat jadwal ujian: ' + error.message, 'error');
@@ -312,7 +340,6 @@ async function addExamSchedule(event, session) {
 
     document.getElementById('jadwalUjianForm').reset();
     syncExamScheduleMode();
-    updateExamRombelOptions();
     renderExamHijriDate();
     showToast('Jadwal ujian berhasil dibuat', 'success');
     await refreshExamManagementData(session);
@@ -538,7 +565,12 @@ function handleForms(session) {
             huruf: null
         });
         if (error) { showToast('Gagal: ' + error.message, 'error'); }
-        else { showToast('Kelas berhasil ditambahkan', 'success'); document.getElementById('kelasForm').reset(); await loadAllData(session); }
+        else {
+            showToast('Kelas berhasil ditambahkan', 'success');
+            document.getElementById('kelasForm').reset();
+            await loadAllData(session);
+            if (Auth.isLembagaAdmin(session)) await refreshExamManagementData(session);
+        }
     });
 
     // Form Jam Pelajaran
@@ -958,7 +990,12 @@ async function setupRombelForm(session) {
 
         const { error } = await db.from('rombel').insert({ nama, kelas_id, lembaga_id });
         if (error) { showToast('Gagal: ' + error.message, 'error'); }
-        else { showToast('Rombel berhasil ditambahkan', 'success'); document.getElementById('rombelForm').reset(); await loadAllData(session); }
+        else {
+            showToast('Rombel berhasil ditambahkan', 'success');
+            document.getElementById('rombelForm').reset();
+            await loadAllData(session);
+            if (Auth.isLembagaAdmin(session)) await refreshExamManagementData(session);
+        }
     });
 
     await loadKelasForRombelDropdown(session);
@@ -1075,6 +1112,9 @@ async function deleteData(table, id, name) {
             showToast(`${name} berhasil dihapus`, 'success');
             close();
             await loadAllData(session);
+            if (Auth.isLembagaAdmin(session) && ['kelas', 'rombel'].includes(table)) {
+                await refreshExamManagementData(session);
+            }
         }
     });
 }
