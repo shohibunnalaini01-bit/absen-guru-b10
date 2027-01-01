@@ -101,6 +101,26 @@ async function setupExamManagement(session) {
     const tabContent = document.getElementById('tab-ujian');
     if (!tabButton || !tabContent || !Auth.isLembagaAdmin(session)) return;
 
+    const examElements = [
+        ['ruangUjianForm', document.getElementById('ruangUjianForm')],
+        ['jadwalUjianForm', document.getElementById('jadwalUjianForm')],
+        ['jadwalUjianTanggal', document.getElementById('jadwalUjianTanggal')],
+        ['jadwalUjianJenis', document.getElementById('jadwalUjianJenis')],
+        ['jadwalUjianMode', document.getElementById('jadwalUjianMode')],
+        ['jadwalUjianKelasRows', document.getElementById('jadwalUjianKelasRows')],
+        ['jadwalUjianModeHint', document.getElementById('jadwalUjianModeHint')],
+        ['jadwalUjianHijri', document.getElementById('jadwalUjianHijri')],
+        ['ruangUjianTable', document.getElementById('ruangUjianTable')],
+        ['jadwalUjianTable', document.getElementById('jadwalUjianTable')]
+    ];
+    const missingElements = examElements.filter(([, element]) => !element).map(([id]) => id);
+    if (missingElements.length) {
+        const message = `Elemen halaman ujian tidak ditemukan: ${missingElements.join(', ')}`;
+        console.error(message);
+        showToast('Pengaturan ujian tidak dapat dimuat: ' + message, 'error');
+        return;
+    }
+
     tabButton.hidden = false;
     tabContent.hidden = false;
     document.getElementById('ruangUjianForm').addEventListener('submit', event => addExamRoom(event, session));
@@ -167,9 +187,6 @@ async function loadExamManagementData(session) {
     examClassRows = classResult.data || [];
     examRombelRows = rombelResult.data || [];
 
-    document.getElementById('jadwalUjianRuang').innerHTML = '<option value="">Pilih ruang</option>' +
-        examRoomRows.map(room => `<option value="${room.id}">${escapeExamHtml(room.nama_ruang)}</option>`).join('');
-
     renderExamClassRows();
     renderExamRoomTable();
     renderExamScheduleTable(scheduleResult.data || []);
@@ -177,6 +194,10 @@ async function loadExamManagementData(session) {
 
 function renderExamRoomTable() {
     const tbody = document.getElementById('ruangUjianTable');
+    if (!tbody) {
+        console.error('Elemen daftar ruang ujian tidak ditemukan');
+        return;
+    }
     if (examRoomRows.length === 0) {
         tbody.innerHTML = '<tr><td colspan="2" class="empty-state">Belum ada ruang ujian</td></tr>';
         return;
@@ -192,6 +213,10 @@ function renderExamRoomTable() {
 
 function renderExamScheduleTable(schedules) {
     const tbody = document.getElementById('jadwalUjianTable');
+    if (!tbody) {
+        console.error('Elemen daftar jadwal ujian tidak ditemukan');
+        return;
+    }
     if (schedules.length === 0) {
         tbody.innerHTML = '<tr><td colspan="7" class="empty-state">Belum ada jadwal ujian</td></tr>';
         return;
@@ -219,12 +244,21 @@ function renderExamScheduleTable(schedules) {
 
 function renderExamClassRows() {
     const container = document.getElementById('jadwalUjianKelasRows');
+    if (!container) {
+        console.error('Elemen daftar kelas jadwal ujian tidak ditemukan');
+        return;
+    }
     if (examClassRows.length === 0) {
         container.innerHTML = '<p class="empty-state">Belum ada kelas pada lembaga ini.</p>';
         return;
     }
 
-    const mode = document.getElementById('jadwalUjianMode').value;
+    const modeSelect = document.getElementById('jadwalUjianMode');
+    if (!modeSelect) {
+        console.error('Elemen mode jadwal ujian tidak ditemukan');
+        return;
+    }
+    const mode = modeSelect.value;
     const previousValues = new Map([...container.querySelectorAll('[data-exam-class-id]')].map(row => [
         row.dataset.examClassId,
         {
@@ -261,26 +295,43 @@ function renderExamClassRows() {
 function syncExamScheduleMode() {
     const jenis = document.getElementById('jadwalUjianJenis');
     const mode = document.getElementById('jadwalUjianMode');
+    const hint = document.getElementById('jadwalUjianModeHint');
+    if (!jenis || !mode || !hint) {
+        console.error('Elemen jenis, mode, atau petunjuk jadwal ujian tidak ditemukan');
+        return;
+    }
     const isPraktek = jenis.value === 'praktek';
 
     if (isPraktek) mode.value = 'kelas';
     mode.disabled = isPraktek;
-    document.getElementById('jadwalUjianModeHint').textContent = isPraktek
+    hint.textContent = isPraktek
         ? 'Ujian praktek otomatis menggunakan mode per kelas/rombel dan tidak memilih ruang.'
         : 'Ujian tulis dapat dijadwalkan per ruang atau per kelas/rombel.';
     renderExamClassRows();
 }
 
 function renderExamHijriDate() {
-    const value = document.getElementById('jadwalUjianTanggal').value;
-    document.getElementById('jadwalUjianHijri').textContent = value
+    const dateInput = document.getElementById('jadwalUjianTanggal');
+    const hijriLabel = document.getElementById('jadwalUjianHijri');
+    if (!dateInput || !hijriLabel) {
+        console.error('Elemen tanggal atau label Hijriyah jadwal ujian tidak ditemukan');
+        return;
+    }
+    const value = dateInput.value;
+    hijriLabel.textContent = value
         ? HijriCalendar.format(new Date(`${value}T00:00:00`))
         : 'Tanggal Hijriyah akan ditampilkan di sini';
 }
 
 async function addExamRoom(event, session) {
     event.preventDefault();
-    const namaRuang = document.getElementById('ruangUjianNama').value.trim();
+    const roomInput = document.getElementById('ruangUjianNama');
+    const roomForm = document.getElementById('ruangUjianForm');
+    if (!roomInput || !roomForm) {
+        showToast('Form ruang ujian tidak tersedia', 'error');
+        return;
+    }
+    const namaRuang = roomInput.value.trim();
     if (!namaRuang || !Auth.isLembagaAdmin(session)) return;
 
     try {
@@ -293,7 +344,7 @@ async function addExamRoom(event, session) {
         showToast('Gagal menambahkan ruang: ' + error.message, 'error');
         return;
     }
-    document.getElementById('ruangUjianForm').reset();
+    roomForm.reset();
     showToast('Ruang ujian berhasil ditambahkan', 'success');
     await refreshExamManagementData(session);
 }
@@ -302,9 +353,17 @@ async function addExamSchedule(event, session) {
     event.preventDefault();
     if (!Auth.isLembagaAdmin(session)) return;
 
-    const tanggal = document.getElementById('jadwalUjianTanggal').value;
-    const jenis = document.getElementById('jadwalUjianJenis').value;
-    const modeTempat = jenis === 'praktek' ? 'kelas' : document.getElementById('jadwalUjianMode').value;
+    const form = document.getElementById('jadwalUjianForm');
+    const dateInput = document.getElementById('jadwalUjianTanggal');
+    const jenisSelect = document.getElementById('jadwalUjianJenis');
+    const modeSelect = document.getElementById('jadwalUjianMode');
+    if (!form || !dateInput || !jenisSelect || !modeSelect) {
+        showToast('Form jadwal ujian tidak tersedia', 'error');
+        return;
+    }
+    const tanggal = dateInput.value;
+    const jenis = jenisSelect.value;
+    const modeTempat = jenis === 'praktek' ? 'kelas' : modeSelect.value;
     const rows = [...document.querySelectorAll('#jadwalUjianKelasRows [data-exam-class-id]')];
     const schedules = rows.map(row => {
         const mataPelajaran = row.querySelector('[data-exam-subject]').value.trim();
@@ -338,7 +397,7 @@ async function addExamSchedule(event, session) {
         return;
     }
 
-    document.getElementById('jadwalUjianForm').reset();
+    form.reset();
     syncExamScheduleMode();
     renderExamHijriDate();
     showToast('Jadwal ujian berhasil dibuat', 'success');

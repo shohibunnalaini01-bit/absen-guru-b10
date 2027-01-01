@@ -240,8 +240,8 @@ function examSlotData(record, slotNumber, teachersById, teacherStats) {
     if (type === 'guru' && record[`mumtahin${slotNumber}_guru_id`]) {
         const guruId = record[`mumtahin${slotNumber}_guru_id`];
         const guru = teachersById.get(guruId);
-        if (guruStats.has(guruId)) {
-            const stats = guruStats.get(guruId);
+        if (teacherStats.has(guruId)) {
+            const stats = teacherStats.get(guruId);
             stats.total++;
             const status = record[`mumtahin${slotNumber}_status`];
             if (Object.prototype.hasOwnProperty.call(stats, status)) stats[status]++;
