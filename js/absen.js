@@ -23,8 +23,19 @@ document.addEventListener('DOMContentLoaded', async function() {
     document.getElementById('tanggalAbsen').value = hasRequestedDate ? requestedDate : today;
 
     document.getElementById('btnLoadAbsen').addEventListener('click', loadAbsensi);
+    const examDateQuickField = document.getElementById('examDateQuickField');
+    const examDateQuickSelect = document.getElementById('tanggalUjianCepat');
+    if (Auth.isLembagaAdmin(session) && examDateQuickField && examDateQuickSelect) {
+        examDateQuickField.hidden = false;
+        examDateQuickSelect.addEventListener('change', async () => {
+            if (!examDateQuickSelect.value) return;
+            document.getElementById('tanggalAbsen').value = examDateQuickSelect.value;
+            await loadAbsensi();
+        });
+    }
     document.getElementById('btnHariIni').addEventListener('click', async function() {
         document.getElementById('tanggalAbsen').value = toLocalDateStr(new Date());
+        if (examDateQuickSelect) examDateQuickSelect.value = '';
         await loadAbsensi();
     });
     document.getElementById('btnSimpanAbsen').addEventListener('click', simpanSemuaAbsen);
@@ -32,8 +43,9 @@ document.addEventListener('DOMContentLoaded', async function() {
 
     try {
         await loadLembagaDropdown(session);
+        await loadExamDateOptions(session);
         await checkAbsenStatus();
-        if (hasRequestedDate) await loadAbsensi();
+        if (hasRequestedDate || Auth.isLembagaAdmin(session)) await loadAbsensi();
     } finally {
         AppLoading.hide();
     }
@@ -151,10 +163,56 @@ async function loadLembagaDropdown(session) {
         data.forEach(l => select.innerHTML += `<option value="${l.id}">${l.kode} - ${l.nama}</option>`);
         if (session.lembaga_id) select.value = session.lembaga_id;
 
-        select.addEventListener('change', () => {
+        select.addEventListener('change', async () => {
+            await loadExamDateOptions(session);
             const tanggal = document.getElementById('tanggalAbsen').value;
-            if (tanggal) loadAbsensi();
+            if (tanggal) await loadAbsensi();
         });
+    }
+}
+
+async function loadExamDateOptions(session) {
+    const field = document.getElementById('examDateQuickField');
+    const select = document.getElementById('tanggalUjianCepat');
+    if (!field || !select || !Auth.isLembagaAdmin(session)) return;
+
+    const lembagaId = session.lembaga_id;
+    const currentDate = document.getElementById('tanggalAbsen').value;
+    try {
+        const { data, error } = await db.from('hari_ujian')
+            .select('tanggal_mulai, tanggal_selesai, keterangan, lembaga_id')
+            .or(`lembaga_id.is.null,lembaga_id.eq.${lembagaId}`)
+            .order('tanggal_mulai');
+        if (error) throw error;
+
+        const dates = new Map();
+        (data || []).forEach(range => {
+            let date = new Date(`${range.tanggal_mulai}T00:00:00`);
+            const end = new Date(`${range.tanggal_selesai}T00:00:00`);
+            while (date <= end) {
+                const dateString = toLocalDateStr(date);
+                if (!dates.has(dateString)) dates.set(dateString, range.keterangan || 'Hari Ujian');
+                date.setDate(date.getDate() + 1);
+            }
+        });
+
+        select.innerHTML = '<option value="">Pilih tanggal ujian</option>' +
+            [...dates.entries()].map(([dateString, description]) => {
+                const date = new Date(`${dateString}T00:00:00`);
+                const masehi = date.toLocaleDateString('id-ID', {
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric'
+                });
+                const hijri = HijriCalendar.format(date);
+                return `<option value="${dateString}">${escapeExamText(masehi)} · ${escapeExamText(hijri)} H — ${escapeExamText(description)}</option>`;
+            }).join('');
+        select.value = dates.has(currentDate) ? currentDate : '';
+    } catch (error) {
+        console.error('Gagal memuat daftar tanggal ujian:', error);
+        select.innerHTML = '<option value="">Tanggal ujian gagal dimuat</option>';
+        showToast('Gagal memuat tanggal hari ujian: ' + error.message, 'error');
     }
 }
 
@@ -186,40 +244,28 @@ async function loadAbsensi() {
 
         const dayIndex = new Date(tanggal + 'T00:00:00').getDay();
 
-        const [examScheduleResult, hariUjianResult] = await Promise.all([
-            db.from('jadwal_ujian')
-                .select('id, lembaga_id, tanggal, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_tempat, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama_ruang)')
-                .eq('lembaga_id', lembagaId)
-                .eq('tanggal', tanggal)
-                .order('mata_pelajaran'),
-            db.from('hari_ujian')
-                .select('keterangan, lembaga_id')
-                .lte('tanggal_mulai', tanggal)
-                .gte('tanggal_selesai', tanggal)
-                .or(`lembaga_id.is.null,lembaga_id.eq.${lembagaId}`)
-        ]);
-        if (examScheduleResult.error) throw examScheduleResult.error;
+        const hariUjianResult = await db.from('hari_ujian')
+            .select('keterangan, lembaga_id')
+            .lte('tanggal_mulai', tanggal)
+            .gte('tanggal_selesai', tanggal)
+            .or(`lembaga_id.is.null,lembaga_id.eq.${lembagaId}`);
         if (hariUjianResult.error) throw hariUjianResult.error;
 
-        const examSchedules = examScheduleResult.data || [];
-        if (examSchedules.length > 0) {
+        const ujianBerlaku = (hariUjianResult.data || []).find(u =>
+            !u.lembaga_id || u.lembaga_id === lembagaId
+        );
+        if (ujianBerlaku) {
             if (Auth.isLembagaAdmin(session) && session.lembaga_id === lembagaId) {
-                await loadExamAttendance(tanggal, lembagaId, examSchedules);
+                await loadExamAttendance(tanggal, lembagaId);
             } else {
-                showNoKbmMessage('Hari Ujian — Tidak Ada KBM', 'Jadwal ujian tersedia untuk lembaga ini.');
+                showNoKbmMessage('Hari Ujian — Tidak Ada KBM', ujianBerlaku.keterangan || '');
             }
             return;
         }
 
-        // Hari Jumat tetap libur untuk KBM reguler; ujian terjadwal sudah diproses di atas.
+        // Hari Jumat tetap libur untuk KBM reguler.
         if (dayIndex === 5) {
             showNoKbmMessage('Hari Jumat - Libur');
-            return;
-        }
-
-        const ujianBerlaku = (hariUjianResult.data || []).find(u => !u.lembaga_id || u.lembaga_id === lembagaId);
-        if (ujianBerlaku) {
-            showNoKbmMessage('Hari Ujian — Tidak Ada KBM', ujianBerlaku.keterangan || '');
             return;
         }
 
@@ -419,24 +465,33 @@ function escapeExamText(value) {
     })[character]);
 }
 
-async function loadExamAttendance(tanggal, lembagaId, schedules) {
+async function loadExamAttendance(tanggal, lembagaId) {
     const container = document.getElementById('ujianAbsensiContainer');
-    const scheduleIds = schedules.map(schedule => schedule.id);
-    const [attendanceResult, teachersResult] = await Promise.all([
-        db.from('absen_ujian')
-            .select('id, jadwal_ujian_id, lembaga_id, tanggal, mumtahin1_tipe, mumtahin1_guru_id, mumtahin1_nama_silang, mumtahin1_status, mumtahin2_tipe, mumtahin2_guru_id, mumtahin2_nama_silang, mumtahin2_status, catatan, created_at')
+    const [roomsResult, classesResult, attendanceResult, teachersResult] = await Promise.all([
+        db.from('ruang_ujian')
+            .select('id, nama_ruang, kelas_ids')
             .eq('lembaga_id', lembagaId)
-            .in('jadwal_ujian_id', scheduleIds),
+            .order('nama_ruang'),
+        db.from('kelas')
+            .select('id, nama, tingkat')
+            .eq('lembaga_id', lembagaId)
+            .order('tingkat')
+            .order('nama'),
+        db.from('absen_ujian')
+            .select('ruang_id, lembaga_id, tanggal, mumtahin1_tipe, mumtahin1_guru_id, mumtahin1_nama_silang, mumtahin1_status, mumtahin2_tipe, mumtahin2_guru_id, mumtahin2_nama_silang, mumtahin2_status')
+            .eq('lembaga_id', lembagaId)
+            .eq('tanggal', tanggal),
         db.from('guru')
             .select('id, nama')
             .eq('lembaga_id', lembagaId)
             .order('nama')
     ]);
-    if (attendanceResult.error) throw attendanceResult.error;
-    if (teachersResult.error) throw teachersResult.error;
+    const failed = [roomsResult, classesResult, attendanceResult, teachersResult].find(result => result.error);
+    if (failed) throw failed.error;
 
-    const attendanceBySchedule = new Map((attendanceResult.data || [])
-        .map(record => [record.jadwal_ujian_id, record]));
+    const rooms = roomsResult.data || [];
+    const classesById = new Map((classesResult.data || []).map(item => [item.id, item]));
+    const attendanceByRoom = new Map((attendanceResult.data || []).map(record => [record.ruang_id, record]));
     const teachers = teachersResult.data || [];
     const teacherOptions = teachers.map(teacher =>
         `<option value="${teacher.id}">${escapeExamText(teacher.nama)}</option>`
@@ -449,36 +504,33 @@ async function loadExamAttendance(tanggal, lembagaId, schedules) {
         month: 'long',
         year: 'numeric'
     });
-    const scheduleGroups = new Map();
-    schedules.forEach(schedule => {
-        const className = schedule.kelas?.nama || 'Kelas';
-        const classLabel = schedule.rombel?.nama
-            ? `${className} / ${schedule.rombel.nama}`
-            : `${className} (seluruh rombel)`;
-        const groupTitle = schedule.mode_tempat === 'ruang'
-            ? `Ruang ${schedule.ruang_ujian?.nama_ruang || '-'}`
-            : `Kelas ${classLabel}`;
-        if (!scheduleGroups.has(groupTitle)) scheduleGroups.set(groupTitle, []);
-        scheduleGroups.get(groupTitle).push({ schedule, classLabel });
-    });
+    if (rooms.length === 0) {
+        container.innerHTML = `
+            <div class="exam-attendance-heading">
+                <div><h2>Absensi &amp; Penugasan Mumtahin Ujian</h2><p>${escapeExamText(hijriDate)} · ${escapeExamText(masehiDate)}</p></div>
+            </div>
+            <div class="empty-state">Belum ada ruang ujian untuk lembaga ini.</div>`;
+        document.getElementById('kelasContainerWrapper').hidden = true;
+        container.hidden = false;
+        return;
+    }
 
     container.innerHTML = `
         <div class="exam-attendance-heading">
             <div><h2>Absensi &amp; Penugasan Mumtahin Ujian</h2><p>${escapeExamText(hijriDate)} · ${escapeExamText(masehiDate)}</p></div>
         </div>
-        ${[...scheduleGroups.entries()].map(([groupTitle, group]) => `
-            <section class="exam-location-group">
-                <h3 class="exam-location-heading">${escapeExamText(groupTitle)}</h3>
-                ${group.map(({ schedule, classLabel }) => {
-            const record = attendanceBySchedule.get(schedule.id);
-            const classContext = schedule.mode_tempat === 'ruang' ? `${classLabel} · ` : '';
+        ${rooms.map(room => {
+            const roomClassNames = (Array.isArray(room.kelas_ids) ? room.kelas_ids : [])
+                .map(id => classesById.get(id))
+                .filter(Boolean)
+                .map(item => `${item.nama}${item.tingkat ? ` (Tingkat ${item.tingkat})` : ''}`);
+            const roomLabel = roomClassNames.join(', ') || 'Belum ada kelas yang ditetapkan';
+            const record = attendanceByRoom.get(room.id);
             return `
-                <article class="card exam-schedule-card" data-exam-schedule-id="${schedule.id}" data-exam-date="${schedule.tanggal}">
-                    <header class="exam-schedule-heading">
-                        <div>
-                            <h3>${escapeExamText(schedule.mata_pelajaran)}</h3>
-                            <p>${escapeExamText(classContext)}${schedule.jenis_ujian === 'praktek' ? 'Praktek' : 'Tulis'}</p>
-                        </div>
+                <article class="card exam-room-card" data-exam-room-id="${escapeExamText(room.id)}" data-exam-date="${tanggal}">
+                    <header class="exam-room-heading">
+                        <h3>${escapeExamText(room.nama_ruang)}</h3>
+                        <p class="exam-room-class-label">Kelas: ${escapeExamText(roomLabel)}</p>
                     </header>
                     <div class="exam-mumtahin-grid">
                         ${renderExamMumtahinSlot(1, record, teacherOptions)}
@@ -491,8 +543,6 @@ async function loadExamAttendance(tanggal, lembagaId, schedules) {
                 </article>
             `;
         }).join('')}
-            </section>
-        `).join('')}
     `;
 
     document.getElementById('kelasContainerWrapper').hidden = true;
@@ -503,11 +553,11 @@ async function loadExamAttendance(tanggal, lembagaId, schedules) {
     };
     container.onclick = async event => {
         const button = event.target.closest('[data-save-exam-assignment]');
-        if (button) await saveExamAssignment(button.closest('[data-exam-schedule-id]'), lembagaId, teachers);
+        if (button) await saveExamAssignment(button.closest('[data-exam-room-id]'), lembagaId, teachers);
     };
-    container.querySelectorAll('.exam-schedule-card').forEach(card => {
+    container.querySelectorAll('.exam-room-card').forEach(card => {
         [1, 2].forEach(slot => {
-            const record = attendanceBySchedule.get(card.dataset.examScheduleId);
+            const record = attendanceByRoom.get(card.dataset.examRoomId);
             const typeSelect = card.querySelector(`[data-exam-slot-type="${slot}"]`);
             if (typeSelect && record) typeSelect.value = record[`mumtahin${slot}_tipe`] || (slot === 2 ? 'kosong' : 'guru');
             const teacherSelect = card.querySelector(`[data-exam-slot-guru="${slot}"]`);
@@ -575,7 +625,7 @@ async function saveExamAssignment(card, lembagaId, teachers) {
     }
 
     const assignment = {
-        jadwal_ujian_id: card.dataset.examScheduleId,
+        ruang_id: card.dataset.examRoomId,
         lembaga_id: session.lembaga_id,
         tanggal: card.dataset.examDate
     };
@@ -615,7 +665,7 @@ async function saveExamAssignment(card, lembagaId, teachers) {
     const button = card.querySelector('[data-save-exam-assignment]');
     button.disabled = true;
     try {
-        const { error } = await db.from('absen_ujian').upsert(assignment, { onConflict: 'jadwal_ujian_id' });
+        const { error } = await db.from('absen_ujian').upsert(assignment, { onConflict: 'tanggal,ruang_id' });
         if (error) throw error;
         card.querySelector('.exam-save-state').textContent = 'Penugasan tersimpan';
         showToast('Penugasan mumtahin berhasil disimpan', 'success');

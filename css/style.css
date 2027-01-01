@@ -723,8 +723,6 @@ input[type="checkbox"] { accent-color: var(--primary); }
 }
 
 .tab-btn[hidden],
-#jadwalUjianRuangGroup[hidden],
-#jadwalUjianRombelGroup[hidden],
 .exam-guru-fields[hidden],
 .exam-cross-fields[hidden] {
   display: none !important;
@@ -802,89 +800,43 @@ input[type="checkbox"] { accent-color: var(--primary); }
   border-color: var(--primary-deep);
 }
 
-.exam-form-hint {
-  margin: 16px 0 0;
-  color: var(--text-secondary);
-  font-size: 0.85rem;
-}
-
-.exam-schedule-form {
+.exam-room-form {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
+  grid-template-columns: minmax(180px, 1fr) minmax(260px, 2fr) auto;
+  align-items: end;
   gap: 18px;
 }
 
-.exam-schedule-form > .form-group {
-  width: 100%;
-  min-width: 0;
-  margin-bottom: 0;
-  flex: initial;
-}
+.exam-room-form > .form-group { margin: 0; }
 
-.exam-schedule-form > .form-group[hidden] {
-  display: none !important;
-}
-
-.exam-class-list {
-  grid-column: 1 / -1;
-  display: grid;
+.exam-room-class-options {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  min-width: 0;
-}
-
-.exam-class-row {
-  display: grid;
-  grid-template-columns: minmax(150px, 0.8fr) minmax(180px, 1.2fr) minmax(180px, 1fr);
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
+  min-height: 44px;
+  padding: 8px;
   border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--bg-white);
-}
-
-.exam-class-row-heading {
-  padding-block: 4px;
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
-.exam-class-name {
-  font-weight: 700;
-}
-
-.exam-class-row input,
-.exam-class-row select {
-  width: 100%;
-  min-width: 0;
-  padding: 11px 12px;
-  border: 1.5px solid transparent;
   border-radius: 12px;
   background: var(--bg-soft);
+}
+
+.exam-room-class-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-white);
   color: var(--text-main);
-  font-family: var(--font-body);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
 }
 
-.exam-class-row input:focus,
-.exam-class-row select:focus {
-  outline: none;
-  border-color: var(--primary);
-  background: #ffffff;
-  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.14);
-}
-
-.exam-schedule-form .exam-schedule-submit {
-  grid-column: 1 / -1;
-  justify-self: start;
-  min-height: 48px;
-  padding-inline: 26px;
-}
+.exam-room-class-option input { accent-color: var(--primary); }
+.exam-room-class-option input:checked + span { color: var(--primary-deep); }
+.absen-exam-date-field { min-width: 220px; }
 
 .exam-attendance-container {
   display: grid;
@@ -904,26 +856,14 @@ input[type="checkbox"] { accent-color: var(--primary); }
 }
 
 .exam-attendance-heading p,
-.exam-schedule-heading p {
+.exam-room-heading p {
   margin: 4px 0 0;
   color: var(--text-secondary);
 }
 
-.exam-location-group {
-  display: grid;
-  gap: 12px;
-}
-
-.exam-location-heading {
-  margin: 0;
-  padding-bottom: 8px;
-  color: var(--primary-deep);
-  border-bottom: 1px solid var(--border-color);
-  font-size: 1rem;
-}
-
-.exam-schedule-card { padding: 22px; }
-.exam-schedule-heading h3 { margin: 0; }
+.exam-room-card { padding: 22px; }
+.exam-room-heading h3 { margin: 0; }
+.exam-room-class-label { margin: 4px 0 0; color: var(--text-secondary); font-size: 0.9rem; }
 
 .exam-mumtahin-grid {
   display: grid;
@@ -3528,26 +3468,12 @@ input[type="checkbox"] { accent-color: var(--primary); }
 }
 
 @media (max-width: 768px) {
-  .exam-schedule-form {
+  .exam-room-form {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .exam-class-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 8px;
-  }
-
-  .exam-class-row > :first-child {
-    grid-column: 1 / -1;
-  }
-
-  .exam-class-row-heading {
-    display: none;
-  }
-
-  .exam-schedule-form .exam-schedule-submit {
+  .exam-room-form > button {
     width: 100%;
-    justify-self: stretch;
   }
 
   .exam-mumtahin-grid,
@@ -3562,10 +3488,4 @@ input[type="checkbox"] { accent-color: var(--primary); }
 
   .exam-card-actions .btn { width: 100%; }
   .rekap-mode-nav { flex-wrap: wrap; }
-}
-
-@media (max-width: 900px) and (min-width: 769px) {
-  .exam-schedule-form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }

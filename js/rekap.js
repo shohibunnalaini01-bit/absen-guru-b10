@@ -279,37 +279,48 @@ async function loadExamRecap(session) {
     setExamRecapLoading(true);
     const historyBody = document.getElementById('rekapUjianHistoryTable');
     const summaryBody = document.getElementById('rekapUjianMumtahinTable');
-    historyBody.innerHTML = '<tr><td colspan="9" class="empty-state">Memuat riwayat ujian...</td></tr>';
+    historyBody.innerHTML = '<tr><td colspan="6" class="empty-state">Memuat riwayat ujian...</td></tr>';
     summaryBody.innerHTML = '<tr><td colspan="7" class="empty-state">Memuat rekap mumtahin...</td></tr>';
+    lastExamHistoryRows = [];
+    lastExamMumtahinStats = [];
 
     try {
-        const selectedClassIds = getSelectedRekapClassIds();
-        const schedules = selectedClassIds.length ? await fetchAllRows(
-            db.from('jadwal_ujian')
-                .select('id, tanggal, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_tempat, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama_ruang)')
+        const selectedClassSet = new Set(getSelectedRekapClassIds());
+        const [attendance, teachers] = await Promise.all([
+            fetchAllRows(db.from('absen_ujian')
+                .select('ruang_id, lembaga_id, tanggal, mumtahin1_tipe, mumtahin1_guru_id, mumtahin1_nama_silang, mumtahin1_status, mumtahin2_tipe, mumtahin2_guru_id, mumtahin2_nama_silang, mumtahin2_status')
                 .eq('lembaga_id', session.lembaga_id)
                 .gte('tanggal', start)
                 .lte('tanggal', end)
-                .in('kelas_id', selectedClassIds)
                 .order('tanggal')
-                .order('mata_pelajaran')
-        ) : [];
-        const scheduleIds = schedules.map(schedule => schedule.id);
-        const attendancePromise = scheduleIds.length
-            ? fetchAllRows(db.from('absen_ujian')
-                .select('id, jadwal_ujian_id, lembaga_id, tanggal, mumtahin1_tipe, mumtahin1_guru_id, mumtahin1_nama_silang, mumtahin1_status, mumtahin2_tipe, mumtahin2_guru_id, mumtahin2_nama_silang, mumtahin2_status, catatan, created_at')
-                .eq('lembaga_id', session.lembaga_id)
-                .in('jadwal_ujian_id', scheduleIds))
-            : Promise.resolve([]);
-        const [attendance, teachers] = await Promise.all([
-            attendancePromise,
+                .order('ruang_id')),
             fetchAllRows(db.from('guru').select('id, nama, lembaga_id')
                 .eq('lembaga_id', session.lembaga_id)
                 .order('nama'))
         ]);
 
+        const roomIds = [...new Set(attendance.map(record => record.ruang_id).filter(Boolean))];
+        const rooms = roomIds.length
+            ? await fetchAllRows(db.from('ruang_ujian')
+                .select('id, nama_ruang, kelas_ids')
+                .eq('lembaga_id', session.lembaga_id)
+                .in('id', roomIds))
+            : [];
+        const roomClassIds = [...new Set(rooms.flatMap(room =>
+            Array.isArray(room.kelas_ids) ? room.kelas_ids : []
+        ))];
+        const classes = roomClassIds.length
+            ? await fetchAllRows(db.from('kelas')
+                .select('id, nama, tingkat')
+                .eq('lembaga_id', session.lembaga_id)
+                .in('id', roomClassIds))
+            : [];
+        const classesById = new Map(classes.map(item => [item.id, item]));
+        const roomsById = new Map(rooms
+            .filter(room => (Array.isArray(room.kelas_ids) ? room.kelas_ids : [])
+                .some(id => selectedClassSet.has(id)))
+            .map(room => [room.id, room]));
         const teachersById = new Map(teachers.map(teacher => [teacher.id, teacher]));
-        const attendanceBySchedule = new Map(attendance.map(record => [record.jadwal_ujian_id, record]));
         const teacherStats = new Map(teachers.map(teacher => [teacher.id, {
             id: teacher.id,
             nama: teacher.nama,
@@ -319,27 +330,23 @@ async function loadExamRecap(session) {
             sakit: 0,
             alpa: 0
         }]));
-        const relation = value => Array.isArray(value) ? value[0] : value;
-
-        lastExamHistoryRows = schedules.map(schedule => {
-            const kelas = relation(schedule.kelas) || {};
-            const rombel = relation(schedule.rombel);
-            const ruang = relation(schedule.ruang_ujian);
-            const attendanceRecord = attendanceBySchedule.get(schedule.id);
-            const slot1 = examSlotData(attendanceRecord, 1, teachersById, teacherStats);
-            const slot2 = examSlotData(attendanceRecord, 2, teachersById, teacherStats);
-            const classLabel = rombel?.nama
-                ? `${kelas.nama || '-'} / ${rombel.nama}`
-                : `${kelas.nama || '-'} (seluruh rombel)`;
+        lastExamHistoryRows = attendance
+            .filter(record => roomsById.has(record.ruang_id))
+            .map(record => {
+            const room = roomsById.get(record.ruang_id);
+            const classLabel = (Array.isArray(room.kelas_ids) ? room.kelas_ids : [])
+                .filter(id => selectedClassSet.has(id))
+                .map(id => classesById.get(id))
+                .filter(Boolean)
+                .map(item => `${item.nama}${item.tingkat ? ` (Tingkat ${item.tingkat})` : ''}`)
+                .join(', ');
+            const slot1 = examSlotData(record, 1, teachersById, teacherStats);
+            const slot2 = examSlotData(record, 2, teachersById, teacherStats);
             return {
-                date: schedule.tanggal,
-                hijriDate: HijriCalendar.format(new Date(`${schedule.tanggal}T00:00:00`)),
+                date: record.tanggal,
+                hijriDate: HijriCalendar.format(new Date(`${record.tanggal}T00:00:00`)),
+                roomName: room.nama_ruang,
                 classLabel,
-                subject: schedule.mata_pelajaran,
-                kind: schedule.jenis_ujian,
-                location: schedule.mode_tempat === 'ruang'
-                    ? `Ruang ${ruang?.nama_ruang || '-'}`
-                    : `Kelas ${classLabel}`,
                 slot1,
                 slot2
             };
@@ -352,7 +359,7 @@ async function loadExamRecap(session) {
         document.getElementById('rekapUjianRangeChip').textContent = period;
     } catch (error) {
         console.error('Gagal memuat rekap ujian:', error);
-        historyBody.innerHTML = `<tr><td colspan="9" class="empty-state">Gagal memuat: ${escapeExamHtml(error.message)}</td></tr>`;
+        historyBody.innerHTML = `<tr><td colspan="6" class="empty-state">Gagal memuat: ${escapeExamHtml(error.message)}</td></tr>`;
         summaryBody.innerHTML = `<tr><td colspan="7" class="empty-state">Gagal memuat: ${escapeExamHtml(error.message)}</td></tr>`;
         showToast('Gagal memuat rekap ujian: ' + error.message, 'error');
     } finally {
@@ -380,7 +387,7 @@ function renderExamRecapTables() {
 
     const historyBody = document.getElementById('rekapUjianHistoryTable');
     if (lastExamHistoryRows.length === 0) {
-        historyBody.innerHTML = '<tr><td colspan="9" class="empty-state">Belum ada jadwal ujian pada rentang tanggal ini.</td></tr>';
+        historyBody.innerHTML = '<tr><td colspan="6" class="empty-state">Belum ada penugasan ujian pada rentang tanggal ini.</td></tr>';
         return;
     }
     const renderSlotName = slot => slot.type === 'silang'
@@ -393,10 +400,7 @@ function renderExamRecapTables() {
     historyBody.innerHTML = lastExamHistoryRows.map(row => `
         <tr>
             <td>${escapeExamHtml(formatTanggalShort(row.date))}<small class="exam-hijri-date">${escapeExamHtml(row.hijriDate)}</small></td>
-            <td>${escapeExamHtml(row.classLabel)}</td>
-            <td class="cell-strong">${escapeExamHtml(row.subject)}</td>
-            <td>${row.kind === 'praktek' ? 'Praktek' : 'Tulis'}</td>
-            <td>${escapeExamHtml(row.location)}</td>
+            <td><strong>${escapeExamHtml(row.roomName)}</strong><small class="exam-hijri-date">${escapeExamHtml(row.classLabel || 'Belum ada kelas')}</small></td>
             <td>${renderSlotName(row.slot1)}</td>
             <td>${renderStatus(row.slot1)}</td>
             <td>${renderSlotName(row.slot2)}</td>
@@ -416,10 +420,9 @@ function exportExamCsv() {
     }
     const lines = [
         ['Riwayat Ujian'].map(examCsvCell).join(';'),
-        ['Tanggal', 'Hijriyah', 'Kelas/Rombel', 'Mata Pelajaran', 'Jenis', 'Lokasi', 'Mumtahin 1', 'Status 1', 'Mumtahin 2', 'Status 2'].map(examCsvCell).join(';'),
+        ['Tanggal', 'Hijriyah', 'Nama Ruang', 'Kelas', 'Mumtahin 1', 'Status 1', 'Mumtahin 2', 'Status 2'].map(examCsvCell).join(';'),
         ...lastExamHistoryRows.map(row => [
-            row.date, row.hijriDate, row.classLabel, row.subject,
-            row.kind === 'praktek' ? 'Praktek' : 'Tulis', row.location,
+            row.date, row.hijriDate, row.roomName, row.classLabel,
             row.slot1.name, row.slot1.status, row.slot2.name, row.slot2.status
         ].map(examCsvCell).join(';')),
         '',
@@ -448,7 +451,7 @@ function buildExamRecapText() {
     ];
     lastExamHistoryRows.forEach((row, index) => {
         lines.push(`${index + 1}. ${formatTanggalShort(row.date)} (${row.hijriDate})`);
-        lines.push(`   ${row.classLabel} · ${row.subject} · ${row.kind === 'praktek' ? 'Praktek' : 'Tulis'} · ${row.location}`);
+        lines.push(`   ${row.roomName} · Kelas: ${row.classLabel || 'Belum ada kelas'}`);
         lines.push(`   Mumtahin 1: ${row.slot1.name} (${row.slot1.status}) · Mumtahin 2: ${row.slot2.name} (${row.slot2.status})`);
     });
     lines.push('', '*Kehadiran Mumtahin Guru Lembaga*');
@@ -689,16 +692,6 @@ async function loadRekap() {
         }
         const ujianData = await fetchAllRows(ujianQuery);
 
-        let jadwalUjianData = [];
-        if ((session.role === 'superadmin' || session.lembaga_id) && selectedClassIds.length) {
-            let jadwalUjianQuery = db.from('jadwal_ujian').select('tanggal, lembaga_id, kelas_id')
-                .gte('tanggal', startStr).lte('tanggal', endStr);
-            if (session.lembaga_id) jadwalUjianQuery = jadwalUjianQuery.eq('lembaga_id', session.lembaga_id);
-            else if (lembagaFilter) jadwalUjianQuery = jadwalUjianQuery.eq('lembaga_id', lembagaFilter);
-            jadwalUjianQuery = jadwalUjianQuery.in('kelas_id', selectedClassIds);
-            jadwalUjianData = await fetchAllRows(jadwalUjianQuery);
-        }
-
         // 4. Jadwal mingguan
         const jadwalRows = selectedGuruIds.length && selectedClassIds.length
             ? await fetchAllRows(
@@ -777,12 +770,9 @@ async function loadRekap() {
                     ds >= u.tanggal_mulai && ds <= u.tanggal_selesai &&
                     (!u.lembaga_id || u.lembaga_id === lid)
                 );
-                const isJadwalUjian = jadwalUjianData.some(exam =>
-                    exam.tanggal === ds && exam.lembaga_id === lid && selectedClassSet.has(exam.kelas_id)
-                );
                 const hasSelectedClassSchedule = allClassesSelected ||
                     (scheduledDaysByLembaga[lid] || new Set()).has(DAY_NAME[d.getDay()]);
-                if (d.getDay() !== 5 && !isLibur && !isUjian && !isJadwalUjian && hasSelectedClassSchedule) {
+                if (d.getDay() !== 5 && !isLibur && !isUjian && hasSelectedClassSchedule) {
                     dates.push({ ds, dayName: DAY_NAME[d.getDay()] });
                 }
                 d.setDate(d.getDate() + 1);
