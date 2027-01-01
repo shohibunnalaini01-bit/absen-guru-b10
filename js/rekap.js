@@ -351,7 +351,9 @@ async function loadExamRecap(session) {
                 slot2
             };
         });
-        lastExamMumtahinStats = [...teacherStats.values()].sort((a, b) => a.nama.localeCompare(b.nama));
+        lastExamMumtahinStats = [...teacherStats.values()]
+            .filter(stats => stats.total > 0)
+            .sort((a, b) => a.nama.localeCompare(b.nama));
         renderExamRecapTables();
 
         const period = `${formatTanggalShort(start)} – ${formatTanggalShort(end)}`;
@@ -489,12 +491,22 @@ async function copyExamImage() {
     }
     const button = document.getElementById('btnCopyGambarUjian');
     button.disabled = true;
+    let report;
     try {
-        const canvas = await html2canvas(document.getElementById('rekapUjianReport'), {
+        report = createExamRecapImageTemplate();
+        document.body.appendChild(report);
+        const logo = report.querySelector('img');
+        await logo.decode();
+        if (document.fonts?.ready) await document.fonts.ready;
+        const canvas = await html2canvas(report, {
             backgroundColor: '#ffffff',
             scale: 2,
             useCORS: true,
-            logging: false
+            logging: false,
+            windowWidth: report.scrollWidth,
+            windowHeight: report.scrollHeight,
+            scrollX: 0,
+            scrollY: 0
         });
         const blob = await new Promise((resolve, reject) => canvas.toBlob(
             result => result ? resolve(result) : reject(new Error('Gagal membuat gambar PNG')),
@@ -515,8 +527,85 @@ async function copyExamImage() {
     } catch (error) {
         showToast('Gagal membuat gambar rekap ujian: ' + error.message, 'error');
     } finally {
+        if (report) report.remove();
         button.disabled = false;
     }
+}
+
+function createExamRecapImageTemplate() {
+    const start = document.getElementById('rekapUjianStart').value;
+    const end = document.getElementById('rekapUjianEnd').value;
+    const institutionName = getRekapImageInstitutionName();
+    const period = document.getElementById('rekapUjianReportPeriod').textContent;
+    const examDayCount = new Set(lastExamHistoryRows.map(row => row.date)).size;
+    const headers = ['No', 'Nama Guru', 'Total Tugas', 'Hadir', 'Izin', 'Sakit', 'Alpa'];
+    const cellStyle = 'padding:12px 10px;border:1px solid #d1d5db;text-align:center;vertical-align:middle';
+    const rowsHtml = lastExamMumtahinStats.length
+        ? lastExamMumtahinStats.map((stats, index) => {
+            const rank = index < 3
+                ? `<span class="rank-${index + 1}">${index + 1}</span>`
+                : String(index + 1);
+            return `
+                <tr style="background:${index % 2 ? '#f3f7f5' : '#ffffff'}">
+                    <td style="${cellStyle}">${rank}</td>
+                    <td style="${cellStyle};text-align:left;font-weight:600">${escapeExamHtml(stats.nama)}</td>
+                    <td style="${cellStyle}">${stats.total}</td>
+                    <td style="${cellStyle}"><span class="badge badge-hadir">${stats.hadir}</span></td>
+                    <td style="${cellStyle}">${stats.izin}</td>
+                    <td style="${cellStyle}">${stats.sakit}</td>
+                    <td style="${cellStyle}">${stats.alpa}</td>
+                </tr>
+            `;
+        }).join('')
+        : `<tr><td colspan="7" style="${cellStyle};padding:18px;color:#64748b">Belum ada guru lembaga yang mendapat tugas menguji.</td></tr>`;
+
+    const report = document.createElement('div');
+    report.setAttribute('aria-hidden', 'true');
+    report.style.cssText = [
+        'position:fixed',
+        'left:-10000px',
+        'top:0',
+        'z-index:-1',
+        'box-sizing:border-box',
+        'width:1400px',
+        'padding:56px 56px 20px',
+        'background:#ffffff',
+        'color:#1f2937',
+        'font-family:Arial,sans-serif',
+        'font-size:18px',
+        'line-height:1.5'
+    ].join(';');
+    report.innerHTML = `
+        <header style="display:flex;align-items:center;gap:28px;padding-bottom:28px;border-bottom:5px solid #065f46">
+            <img src="${new URL('assets/logo.png', document.baseURI).href}"
+                alt="" style="width:112px;height:112px;object-fit:contain;flex:0 0 auto">
+            <div style="min-width:0">
+                <div style="color:#065f46;font-size:30px;font-weight:800;letter-spacing:1.2px">
+                    REKAPITULASI KEHADIRAN MUMTAHIN UJIAN
+                </div>
+                <div style="margin-top:4px;font-size:23px;font-weight:700">${escapeExamHtml(institutionName)}</div>
+                <div style="margin-top:16px;color:#374151;font-size:17px">
+                    <strong>Periode:</strong> ${escapeExamHtml(period || `${formatTanggalShort(start)} – ${formatTanggalShort(end)}`)}
+                    <span style="padding:0 12px;color:#9ca3af">|</span>
+                    <strong>Jumlah Hari Ujian:</strong> ${examDayCount} hari
+                </div>
+            </div>
+        </header>
+        <section style="margin-top:30px">
+            <h2 style="margin:0 0 14px;color:#065f46;font-size:21px">Rekap Kehadiran Mumtahin Guru Lembaga</h2>
+            <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:16px">
+                <colgroup>
+                    <col style="width:8%"><col style="width:34%"><col style="width:15%">
+                    <col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:10%">
+                </colgroup>
+                <thead>
+                    <tr>${headers.map(header => `<th style="padding:14px 9px;border:1px solid #065f46;background:#065f46;color:#ffffff;text-align:center;font-size:14px;letter-spacing:.3px">${header}</th>`).join('')}</tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+            </table>
+        </section>
+    `;
+    return report;
 }
 
 /* ========================
