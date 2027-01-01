@@ -166,7 +166,9 @@ async function loadAbsensi() {
 
     const tanggal = document.getElementById('tanggalAbsen').value;
     const session = Auth.getSession();
-    const lembagaId = document.getElementById('absenLembaga').value || session.lembaga_id;
+    const lembagaId = session.role === 'superadmin'
+        ? document.getElementById('absenLembaga').value || session.lembaga_id
+        : session.lembaga_id;
 
     if (!tanggal) { showToast('Pilih tanggal terlebih dahulu', 'warning'); return; }
     if (!lembagaId) { showToast('Pilih Lembaga terlebih dahulu', 'warning'); return; }
@@ -174,32 +176,51 @@ async function loadAbsensi() {
     setAbsenLoading(true);
 
     try {
+        const examContainer = document.getElementById('ujianAbsensiContainer');
+        const regularContainer = document.getElementById('kelasContainerWrapper');
+        examContainer.hidden = true;
+        regularContainer.hidden = false;
+
         const hijriDate = HijriCalendar.format(new Date(tanggal + 'T00:00:00'));
         document.getElementById('hijriDisplay').textContent = hijriDate;
 
         const dayIndex = new Date(tanggal + 'T00:00:00').getDay();
 
-        // Jumat = libur
-        if (dayIndex === 5) {
-            document.getElementById('kelasContainer').innerHTML = '<div class="empty-state" style="padding: 40px 0;">Hari Jumat - Libur</div>';
-            document.getElementById('btnActionWrapper').style.display = 'none';
+        const [examScheduleResult, hariUjianResult] = await Promise.all([
+            db.from('jadwal_ujian')
+                .select('id, lembaga_id, tanggal, sesi_ke, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_pelaksanaan, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama)')
+                .eq('lembaga_id', lembagaId)
+                .eq('tanggal', tanggal)
+                .order('sesi_ke')
+                .order('mata_pelajaran'),
+            db.from('hari_ujian')
+                .select('keterangan, lembaga_id')
+                .lte('tanggal_mulai', tanggal)
+                .gte('tanggal_selesai', tanggal)
+                .or(`lembaga_id.is.null,lembaga_id.eq.${lembagaId}`)
+        ]);
+        if (examScheduleResult.error) throw examScheduleResult.error;
+        if (hariUjianResult.error) throw hariUjianResult.error;
+
+        const examSchedules = examScheduleResult.data || [];
+        if (examSchedules.length > 0) {
+            if (Auth.isLembagaAdmin(session) && session.lembaga_id === lembagaId) {
+                await loadExamAttendance(tanggal, lembagaId, examSchedules);
+            } else {
+                showNoKbmMessage('Hari Ujian — Tidak Ada KBM', 'Jadwal ujian tersedia untuk lembaga ini.');
+            }
             return;
         }
 
-        // Hari ujian = KBM tidak berjalan
-        const { data: ujianRows } = await db.from('hari_ujian')
-            .select('keterangan, lembaga_id')
-            .lte('tanggal_mulai', tanggal)
-            .gte('tanggal_selesai', tanggal);
+        // Hari Jumat tetap libur untuk KBM reguler; ujian terjadwal sudah diproses di atas.
+        if (dayIndex === 5) {
+            showNoKbmMessage('Hari Jumat - Libur');
+            return;
+        }
 
-        const ujianBerlaku = (ujianRows || []).find(u => !u.lembaga_id || u.lembaga_id === lembagaId);
+        const ujianBerlaku = (hariUjianResult.data || []).find(u => !u.lembaga_id || u.lembaga_id === lembagaId);
         if (ujianBerlaku) {
-            document.getElementById('kelasContainer').innerHTML = `
-                <div class="empty-state" style="padding: 40px 0;">
-                    <strong style="color: var(--accent-dark);">Hari Ujian — Tidak Ada KBM</strong><br>
-                    <small>${ujianBerlaku.keterangan || ''}</small>
-                </div>`;
-            document.getElementById('btnActionWrapper').style.display = 'none';
+            showNoKbmMessage('Hari Ujian — Tidak Ada KBM', ujianBerlaku.keterangan || '');
             return;
         }
 
@@ -381,6 +402,232 @@ async function loadAbsensi() {
     }
 }
 
+function showNoKbmMessage(title, detail = '') {
+    const container = document.getElementById('kelasContainer');
+    container.innerHTML = `<div class="empty-state" style="padding: 40px 0;"><strong style="color: var(--accent-dark);">${escapeExamText(title)}</strong>${detail ? `<br><small>${escapeExamText(detail)}</small>` : ''}</div>`;
+    document.getElementById('kelasContainerWrapper').hidden = false;
+    document.getElementById('ujianAbsensiContainer').hidden = true;
+    document.getElementById('btnActionWrapper').style.display = 'none';
+}
+
+function escapeExamText(value) {
+    return String(value ?? '').replace(/[&<>"']/g, character => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    })[character]);
+}
+
+async function loadExamAttendance(tanggal, lembagaId, schedules) {
+    const container = document.getElementById('ujianAbsensiContainer');
+    const scheduleIds = schedules.map(schedule => schedule.id);
+    const [attendanceResult, teachersResult] = await Promise.all([
+        db.from('absen_ujian')
+            .select('*')
+            .eq('lembaga_id', lembagaId)
+            .in('jadwal_ujian_id', scheduleIds),
+        db.from('guru')
+            .select('id, nama')
+            .eq('lembaga_id', lembagaId)
+            .order('nama')
+    ]);
+    if (attendanceResult.error) throw attendanceResult.error;
+    if (teachersResult.error) throw teachersResult.error;
+
+    const attendanceBySchedule = new Map((attendanceResult.data || [])
+        .map(record => [record.jadwal_ujian_id, record]));
+    const teachers = teachersResult.data || [];
+    const teacherOptions = teachers.map(teacher =>
+        `<option value="${teacher.id}">${escapeExamText(teacher.nama)}</option>`
+    ).join('');
+    const date = new Date(`${tanggal}T00:00:00`);
+    const hijriDate = HijriCalendar.format(date);
+    const masehiDate = date.toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+    });
+    const scheduleGroups = new Map();
+    schedules.forEach(schedule => {
+        const className = schedule.kelas?.nama || 'Kelas';
+        const classLabel = schedule.rombel?.nama
+            ? `${className} / ${schedule.rombel.nama}`
+            : `${className} (seluruh rombel)`;
+        const groupTitle = schedule.mode_pelaksanaan === 'ruang'
+            ? `Ruang ${schedule.ruang_ujian?.nama || '-'}`
+            : `Kelas ${classLabel}`;
+        if (!scheduleGroups.has(groupTitle)) scheduleGroups.set(groupTitle, []);
+        scheduleGroups.get(groupTitle).push({ schedule, classLabel });
+    });
+
+    container.innerHTML = `
+        <div class="exam-attendance-heading">
+            <div><h2>Absensi &amp; Penugasan Mumtahin Ujian</h2><p>${escapeExamText(hijriDate)} · ${escapeExamText(masehiDate)}</p></div>
+        </div>
+        ${[...scheduleGroups.entries()].map(([groupTitle, group]) => `
+            <section class="exam-location-group">
+                <h3 class="exam-location-heading">${escapeExamText(groupTitle)}</h3>
+                ${group.map(({ schedule, classLabel }) => {
+            const record = attendanceBySchedule.get(schedule.id);
+            const classContext = schedule.mode_pelaksanaan === 'ruang' ? `${classLabel} · ` : '';
+            return `
+                <article class="card exam-schedule-card" data-exam-schedule-id="${schedule.id}">
+                    <header class="exam-schedule-heading">
+                        <div>
+                            <h3>${escapeExamText(schedule.mata_pelajaran)}</h3>
+                            <p>${escapeExamText(classContext)}Sesi ${escapeExamText(schedule.sesi_ke)} · ${schedule.jenis_ujian === 'praktek' ? 'Praktek' : 'Tulis'}</p>
+                        </div>
+                    </header>
+                    <div class="exam-mumtahin-grid">
+                        ${renderExamMumtahinSlot(1, record, teacherOptions)}
+                        ${renderExamMumtahinSlot(2, record, teacherOptions)}
+                    </div>
+                    <div class="exam-card-actions">
+                        <span class="exam-save-state">${record ? 'Penugasan tersimpan' : 'Belum ada penugasan tersimpan'}</span>
+                        <button type="button" class="btn btn-primary" data-save-exam-assignment><i data-lucide="save"></i> Simpan Mumtahin</button>
+                    </div>
+                </article>
+            `;
+        }).join('')}
+            </section>
+        `).join('')}
+    `;
+
+    document.getElementById('kelasContainerWrapper').hidden = true;
+    container.hidden = false;
+    container.onchange = event => {
+        const typeSelect = event.target.closest('[data-exam-slot-type]');
+        if (typeSelect) updateExamMumtahinSlot(typeSelect.closest('[data-exam-slot]'));
+    };
+    container.onclick = async event => {
+        const button = event.target.closest('[data-save-exam-assignment]');
+        if (button) await saveExamAssignment(button.closest('[data-exam-schedule-id]'), lembagaId, teachers);
+    };
+    container.querySelectorAll('.exam-schedule-card').forEach(card => {
+        [1, 2].forEach(slot => {
+            const record = attendanceBySchedule.get(card.dataset.examScheduleId);
+            const typeSelect = card.querySelector(`[data-exam-slot-type="${slot}"]`);
+            if (typeSelect && record) typeSelect.value = record[`mumtahin${slot}_tipe`] || (slot === 2 ? 'kosong' : 'guru');
+            const teacherSelect = card.querySelector(`[data-exam-slot-guru="${slot}"]`);
+            if (teacherSelect && record) teacherSelect.value = record[`mumtahin${slot}_guru_id`] || '';
+            const statusSelect = card.querySelector(`[data-exam-slot-status="${slot}"]`);
+            if (statusSelect && record) statusSelect.value = record[`mumtahin${slot}_status`] || '';
+            const nameInput = card.querySelector(`[data-exam-slot-cross="${slot}"]`);
+            if (nameInput && record) nameInput.value = record[`mumtahin${slot}_nama_silang`] || '';
+            updateExamMumtahinSlot(card.querySelector(`[data-exam-slot="${slot}"]`));
+        });
+    });
+    lucide.createIcons();
+}
+
+function renderExamMumtahinSlot(slot, record, teacherOptions) {
+    const type = record?.[`mumtahin${slot}_tipe`] || (slot === 2 ? 'kosong' : 'guru');
+    return `
+        <section class="exam-mumtahin-slot" data-exam-slot="${slot}">
+            <h4>Mumtahin ${slot}</h4>
+            <label>Tipe Penguji
+                <select data-exam-slot-type="${slot}">
+                    ${slot === 2 ? `<option value="kosong" ${type === 'kosong' ? 'selected' : ''}>Tidak Ada / Kosong</option>` : ''}
+                    <option value="guru" ${type === 'guru' ? 'selected' : ''}>Guru Lembaga</option>
+                    <option value="silang" ${type === 'silang' ? 'selected' : ''}>Mumtahin Silang (Luar Lembaga)</option>
+                </select>
+            </label>
+            <div class="exam-guru-fields">
+                <label>Guru
+                    <select data-exam-slot-guru="${slot}">
+                        <option value="">Pilih guru</option>${teacherOptions}
+                    </select>
+                </label>
+                <label>Status Kehadiran
+                    <select data-exam-slot-status="${slot}">
+                        <option value="">Pilih status</option>
+                        <option value="hadir">Hadir</option>
+                        <option value="izin">Izin</option>
+                        <option value="sakit">Sakit</option>
+                        <option value="alpa">Alpa</option>
+                    </select>
+                </label>
+            </div>
+            <div class="exam-cross-fields">
+                <label>Nama Mumtahin Silang
+                    <input type="text" data-exam-slot-cross="${slot}" maxlength="150" placeholder="Nama penguji luar">
+                </label>
+                <span class="exam-cross-badge">Mumtahin Silang — Tidak masuk rekap absensi guru internal</span>
+            </div>
+        </section>
+    `;
+}
+
+function updateExamMumtahinSlot(slotElement) {
+    if (!slotElement) return;
+    const type = slotElement.querySelector('[data-exam-slot-type]').value;
+    slotElement.querySelector('.exam-guru-fields').hidden = type !== 'guru';
+    slotElement.querySelector('.exam-cross-fields').hidden = type !== 'silang';
+}
+
+async function saveExamAssignment(card, lembagaId, teachers) {
+    const session = Auth.getSession();
+    if (!card || !Auth.isLembagaAdmin(session) || session.lembaga_id !== lembagaId) {
+        showToast('Tidak memiliki akses untuk menyimpan penugasan ujian', 'error');
+        return;
+    }
+
+    const assignment = {
+        jadwal_ujian_id: card.dataset.examScheduleId,
+        lembaga_id: session.lembaga_id,
+        updated_at: new Date().toISOString()
+    };
+
+    for (const slot of [1, 2]) {
+        const slotElement = card.querySelector(`[data-exam-slot="${slot}"]`);
+        const type = slotElement.querySelector('[data-exam-slot-type]').value;
+        assignment[`mumtahin${slot}_tipe`] = type;
+        assignment[`mumtahin${slot}_guru_id`] = null;
+        assignment[`mumtahin${slot}_nama_silang`] = null;
+        assignment[`mumtahin${slot}_status`] = null;
+
+        if (slot === 2 && type === 'kosong') continue;
+        if (type === 'guru') {
+            const guruId = slotElement.querySelector(`[data-exam-slot-guru="${slot}"]`).value;
+            const status = slotElement.querySelector(`[data-exam-slot-status="${slot}"]`).value;
+            if (!guruId || !teachers.some(teacher => teacher.id === guruId) ||
+                !['hadir', 'izin', 'sakit', 'alpa'].includes(status)) {
+                showToast(`Pilih guru dan status Mumtahin ${slot}`, 'warning');
+                return;
+            }
+            assignment[`mumtahin${slot}_guru_id`] = guruId;
+            assignment[`mumtahin${slot}_status`] = status;
+        } else if (type === 'silang') {
+            const name = slotElement.querySelector(`[data-exam-slot-cross="${slot}"]`).value.trim();
+            if (!name) {
+                showToast(`Isi nama Mumtahin Silang ${slot}`, 'warning');
+                return;
+            }
+            assignment[`mumtahin${slot}_nama_silang`] = name;
+        } else {
+            showToast(`Tipe Mumtahin ${slot} tidak valid`, 'warning');
+            return;
+        }
+    }
+
+    const button = card.querySelector('[data-save-exam-assignment]');
+    button.disabled = true;
+    try {
+        const { error } = await db.from('absen_ujian').upsert(assignment, { onConflict: 'jadwal_ujian_id' });
+        if (error) throw error;
+        card.querySelector('.exam-save-state').textContent = 'Penugasan tersimpan';
+        showToast('Penugasan mumtahin berhasil disimpan', 'success');
+    } catch (error) {
+        console.error('Gagal menyimpan penugasan ujian:', error);
+        showToast('Gagal menyimpan penugasan: ' + error.message, 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
 function togglePengganti(radioBtn) {
     const row = radioBtn.closest('tr');
     const selectPengganti = row.querySelector('.pengganti-select');
@@ -498,7 +745,9 @@ async function simpanSemuaAbsen() {
 async function hapusAbsenHariIni() {
     const tanggal = document.getElementById('tanggalAbsen').value;
     const session = Auth.getSession();
-    const lembagaId = document.getElementById('absenLembaga').value || session.lembaga_id;
+    const lembagaId = session.role === 'superadmin'
+        ? document.getElementById('absenLembaga').value || session.lembaga_id
+        : session.lembaga_id;
 
     if (!tanggal || !lembagaId) return;
 

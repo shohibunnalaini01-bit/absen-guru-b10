@@ -28,6 +28,7 @@ document.addEventListener('DOMContentLoaded', async function() {
         await setupRombelForm(session);
 
         setupLembagaFilterBar(session);
+        if (Auth.isLembagaAdmin(session)) await setupExamManagement(session);
     } finally {
         AppLoading.hide();
     }
@@ -88,6 +89,278 @@ function handleTabs() {
             btn.classList.add('active');
             document.getElementById(btn.dataset.tab).classList.add('active');
         });
+    });
+}
+
+let examRoomRows = [];
+let examClassRows = [];
+let examRombelRows = [];
+
+async function setupExamManagement(session) {
+    const tabButton = document.querySelector('.tab-btn[data-tab="tab-ujian"]');
+    const tabContent = document.getElementById('tab-ujian');
+    if (!tabButton || !tabContent || !Auth.isLembagaAdmin(session)) return;
+
+    tabButton.hidden = false;
+    tabContent.hidden = false;
+    document.getElementById('ruangUjianForm').addEventListener('submit', event => addExamRoom(event, session));
+    document.getElementById('jadwalUjianForm').addEventListener('submit', event => addExamSchedule(event, session));
+    document.getElementById('jadwalUjianTanggal').addEventListener('change', renderExamHijriDate);
+    document.getElementById('jadwalUjianJenis').addEventListener('change', syncExamScheduleMode);
+    document.getElementById('jadwalUjianMode').addEventListener('change', syncExamScheduleMode);
+    document.getElementById('jadwalUjianKelas').addEventListener('change', updateExamRombelOptions);
+    document.getElementById('ruangUjianTable').addEventListener('click', event => {
+        const button = event.target.closest('[data-delete-exam-room]');
+        if (button) deleteExamRoom(button.dataset.deleteExamRoom, button.dataset.roomName, session);
+    });
+    document.getElementById('jadwalUjianTable').addEventListener('click', event => {
+        const button = event.target.closest('[data-delete-exam-schedule]');
+        if (button) deleteExamSchedule(button.dataset.deleteExamSchedule, session);
+    });
+    syncExamScheduleMode();
+
+    await refreshExamManagementData(session);
+}
+
+async function refreshExamManagementData(session) {
+    try {
+        await loadExamManagementData(session);
+    } catch (error) {
+        console.error('Gagal memuat pengaturan ujian:', error);
+        showToast('Gagal memuat pengaturan ujian: ' + error.message, 'error');
+    }
+}
+
+function escapeExamHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, character => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    })[character]);
+}
+
+function formatExamDate(dateString) {
+    const date = new Date(`${dateString}T00:00:00`);
+    return {
+        masehi: date.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
+        hijri: HijriCalendar.format(date)
+    };
+}
+
+async function loadExamManagementData(session) {
+    const lembagaId = session.lembaga_id;
+    const [roomResult, classResult, rombelResult, scheduleResult] = await Promise.all([
+        db.from('ruang_ujian').select('id, nama').eq('lembaga_id', lembagaId).order('nama'),
+        db.from('kelas').select('id, nama, tingkat').eq('lembaga_id', lembagaId).order('tingkat').order('nama'),
+        db.from('rombel').select('id, nama, kelas_id').eq('lembaga_id', lembagaId).order('nama'),
+        db.from('jadwal_ujian')
+            .select('id, tanggal, sesi_ke, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_pelaksanaan, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama)')
+            .eq('lembaga_id', lembagaId)
+            .order('tanggal', { ascending: false })
+            .order('sesi_ke')
+    ]);
+    const failed = [roomResult, classResult, rombelResult, scheduleResult].find(result => result.error);
+    if (failed) throw failed.error;
+
+    examRoomRows = roomResult.data || [];
+    examClassRows = classResult.data || [];
+    examRombelRows = rombelResult.data || [];
+
+    document.getElementById('jadwalUjianKelas').innerHTML = '<option value="">Pilih kelas</option>' +
+        examClassRows.map(item => `<option value="${item.id}">${escapeExamHtml(item.nama)}${item.tingkat ? ` (Tingkat ${escapeExamHtml(item.tingkat)})` : ''}</option>`).join('');
+    document.getElementById('jadwalUjianRuang').innerHTML = '<option value="">Pilih ruang</option>' +
+        examRoomRows.map(room => `<option value="${room.id}">${escapeExamHtml(room.nama)}</option>`).join('');
+
+    renderExamRoomTable();
+    renderExamScheduleTable(scheduleResult.data || []);
+}
+
+function renderExamRoomTable() {
+    const tbody = document.getElementById('ruangUjianTable');
+    if (examRoomRows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="2" class="empty-state">Belum ada ruang ujian</td></tr>';
+        return;
+    }
+    tbody.innerHTML = examRoomRows.map(room => `
+        <tr>
+            <td class="cell-strong">${escapeExamHtml(room.nama)}</td>
+            <td class="action-col"><button type="button" class="btn-icon btn-icon-delete" data-delete-exam-room="${room.id}" data-room-name="${escapeExamHtml(room.nama)}" title="Hapus ruang"><i data-lucide="trash-2"></i></button></td>
+        </tr>
+    `).join('');
+    lucide.createIcons();
+}
+
+function renderExamScheduleTable(schedules) {
+    const tbody = document.getElementById('jadwalUjianTable');
+    if (schedules.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="empty-state">Belum ada jadwal ujian</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = schedules.map(schedule => {
+        const date = formatExamDate(schedule.tanggal);
+        const className = schedule.kelas?.nama || '-';
+        const classLabel = schedule.rombel?.nama ? `${className} / ${schedule.rombel.nama}` : className;
+        const location = schedule.mode_pelaksanaan === 'ruang'
+            ? `Ruang ${schedule.ruang_ujian?.nama || '-'}`
+            : `Kelas ${classLabel}`;
+        return `<tr>
+            <td>${date.masehi}</td>
+            <td>${date.hijri}</td>
+            <td>${escapeExamHtml(schedule.sesi_ke)}</td>
+            <td>${escapeExamHtml(classLabel)}</td>
+            <td class="cell-strong">${escapeExamHtml(schedule.mata_pelajaran)}</td>
+            <td>${schedule.jenis_ujian === 'praktek' ? 'Praktek' : 'Tulis'}</td>
+            <td>${escapeExamHtml(location)}</td>
+            <td class="action-col"><button type="button" class="btn-icon btn-icon-delete" data-delete-exam-schedule="${schedule.id}" title="Hapus jadwal"><i data-lucide="trash-2"></i></button></td>
+        </tr>`;
+    }).join('');
+    lucide.createIcons();
+}
+
+function updateExamRombelOptions() {
+    const kelasId = document.getElementById('jadwalUjianKelas').value;
+    const options = examRombelRows.filter(rombel => rombel.kelas_id === kelasId);
+    document.getElementById('jadwalUjianRombel').innerHTML =
+        '<option value="">Seluruh rombel di kelas</option>' +
+        options.map(rombel => `<option value="${rombel.id}">${escapeExamHtml(rombel.nama)}</option>`).join('');
+}
+
+function syncExamScheduleMode() {
+    const jenis = document.getElementById('jadwalUjianJenis');
+    const mode = document.getElementById('jadwalUjianMode');
+    const room = document.getElementById('jadwalUjianRuang');
+    const rombel = document.getElementById('jadwalUjianRombel');
+    const isPraktek = jenis.value === 'praktek';
+
+    if (isPraktek) mode.value = 'kelas';
+    mode.disabled = isPraktek;
+    document.getElementById('jadwalUjianRuangGroup').hidden = mode.value !== 'ruang';
+    document.getElementById('jadwalUjianRombelGroup').hidden = mode.value !== 'kelas';
+    room.required = mode.value === 'ruang';
+    room.disabled = mode.value !== 'ruang';
+    rombel.disabled = mode.value !== 'kelas';
+    document.getElementById('jadwalUjianModeHint').textContent = isPraktek
+        ? 'Ujian praktek otomatis menggunakan mode per kelas/rombel dan tidak memilih ruang.'
+        : 'Ujian tulis dapat dijadwalkan per ruang atau per kelas/rombel.';
+}
+
+function renderExamHijriDate() {
+    const value = document.getElementById('jadwalUjianTanggal').value;
+    document.getElementById('jadwalUjianHijri').textContent = value
+        ? HijriCalendar.format(new Date(`${value}T00:00:00`))
+        : 'Tanggal Hijriyah akan ditampilkan di sini';
+}
+
+async function addExamRoom(event, session) {
+    event.preventDefault();
+    const nama = document.getElementById('ruangUjianNama').value.trim();
+    if (!nama || !Auth.isLembagaAdmin(session)) return;
+
+    try {
+        const { error } = await db.from('ruang_ujian').insert({
+            nama,
+            lembaga_id: session.lembaga_id
+        });
+        if (error) throw error;
+    } catch (error) {
+        showToast('Gagal menambahkan ruang: ' + error.message, 'error');
+        return;
+    }
+    document.getElementById('ruangUjianForm').reset();
+    showToast('Ruang ujian berhasil ditambahkan', 'success');
+    await refreshExamManagementData(session);
+}
+
+async function addExamSchedule(event, session) {
+    event.preventDefault();
+    if (!Auth.isLembagaAdmin(session)) return;
+
+    const tanggal = document.getElementById('jadwalUjianTanggal').value;
+    const sesiKe = Number(document.getElementById('jadwalUjianSesi').value);
+    const kelasId = document.getElementById('jadwalUjianKelas').value;
+    const mataPelajaran = document.getElementById('jadwalUjianMapel').value.trim();
+    const jenis = document.getElementById('jadwalUjianJenis').value;
+    const mode = jenis === 'praktek' ? 'kelas' : document.getElementById('jadwalUjianMode').value;
+    const ruangId = mode === 'ruang' ? document.getElementById('jadwalUjianRuang').value : null;
+    const rombelId = mode === 'kelas' ? document.getElementById('jadwalUjianRombel').value || null : null;
+
+    if (!tanggal || !Number.isInteger(sesiKe) || sesiKe < 1 || !kelasId || !mataPelajaran ||
+        !['tulis', 'praktek'].includes(jenis) || !['ruang', 'kelas'].includes(mode) ||
+        (mode === 'ruang' && !ruangId) || (jenis === 'praktek' && mode !== 'kelas')) {
+        showToast('Lengkapi data jadwal ujian dengan benar', 'warning');
+        return;
+    }
+
+    try {
+        const { error } = await db.from('jadwal_ujian').insert({
+            lembaga_id: session.lembaga_id,
+            tanggal,
+            sesi_ke: sesiKe,
+            kelas_id: kelasId,
+            rombel_id: rombelId,
+            mata_pelajaran: mataPelajaran,
+            jenis_ujian: jenis,
+            mode_pelaksanaan: mode,
+            ruang_id: ruangId
+        });
+        if (error) throw error;
+    } catch (error) {
+        showToast('Gagal membuat jadwal ujian: ' + error.message, 'error');
+        return;
+    }
+
+    document.getElementById('jadwalUjianForm').reset();
+    syncExamScheduleMode();
+    updateExamRombelOptions();
+    renderExamHijriDate();
+    showToast('Jadwal ujian berhasil dibuat', 'success');
+    await refreshExamManagementData(session);
+}
+
+function deleteExamRoom(id, name, session) {
+    if (!Auth.isLembagaAdmin(session)) return;
+    showConfirmModal({
+        title: 'Hapus Ruang Ujian',
+        message: `Yakin ingin menghapus ruang <strong>${escapeExamHtml(name)}</strong>?`,
+        onConfirm: async close => {
+            try {
+                const { error } = await db.from('ruang_ujian').delete()
+                    .eq('id', id)
+                    .eq('lembaga_id', session.lembaga_id);
+                if (error) throw error;
+            } catch (error) {
+                showToast('Gagal menghapus ruang: ' + error.message, 'error');
+                return;
+            }
+            close();
+            showToast('Ruang ujian berhasil dihapus', 'success');
+            await refreshExamManagementData(session);
+        }
+    });
+}
+
+function deleteExamSchedule(id, session) {
+    if (!Auth.isLembagaAdmin(session)) return;
+    showConfirmModal({
+        title: 'Hapus Jadwal Ujian',
+        message: 'Yakin ingin menghapus jadwal ujian ini beserta input mumtahinnya?',
+        onConfirm: async close => {
+            try {
+                const { error } = await db.from('jadwal_ujian').delete()
+                    .eq('id', id)
+                    .eq('lembaga_id', session.lembaga_id);
+                if (error) throw error;
+            } catch (error) {
+                showToast('Gagal menghapus jadwal: ' + error.message, 'error');
+                return;
+            }
+            close();
+            showToast('Jadwal ujian berhasil dihapus', 'success');
+            await refreshExamManagementData(session);
+        }
     });
 }
 

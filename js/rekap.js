@@ -38,6 +38,8 @@ document.addEventListener('DOMContentLoaded', async function() {
             const tr = e.target.closest('#rekapTable tr[data-guru]');
             if (tr) showDetailGuru(tr.dataset.guru);
         });
+
+        if (Auth.isLembagaAdmin(session)) await setupExamRecap(session);
     } finally {
         AppLoading.hide();
     }
@@ -168,6 +170,350 @@ function setBulanIni() {
         `${HijriCalendar.monthNames[h.month - 1]} ${h.year} H`;
 }
 
+function escapeExamHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, character => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    })[character]);
+}
+
+function setExamRecapMonth() {
+    const today = new Date();
+    const hijri = HijriCalendar.toHijri(today);
+    const { start, end } = getHijriMonthRange(hijri.month, hijri.year);
+    document.getElementById('rekapUjianStart').value = toLocalDateStr(start);
+    document.getElementById('rekapUjianEnd').value = toLocalDateStr(end);
+    updateExamRecapRangeLabel();
+}
+
+function updateExamRecapRangeLabel() {
+    const start = document.getElementById('rekapUjianStart').value;
+    const end = document.getElementById('rekapUjianEnd').value;
+    document.getElementById('rekapUjianRangeChip').textContent = start && end
+        ? `${formatTanggalShort(start)} – ${formatTanggalShort(end)}`
+        : 'Pilih rentang tanggal';
+}
+
+function setExamRecapLoading(isLoading) {
+    const button = document.getElementById('btnTampilkanUjian');
+    button.disabled = isLoading;
+    button.innerHTML = isLoading
+        ? '<i data-lucide="loader-2" class="spin-icon"></i> Memuat...'
+        : '<i data-lucide="search"></i> Tampilkan';
+    lucide.createIcons();
+}
+
+async function setupExamRecap(session) {
+    const modeNav = document.getElementById('rekapModeNav');
+    if (!modeNav || !Auth.isLembagaAdmin(session)) return;
+
+    modeNav.hidden = false;
+    modeNav.addEventListener('click', event => {
+        const button = event.target.closest('[data-rekap-mode]');
+        if (!button) return;
+        const showExam = button.dataset.rekapMode === 'ujian';
+        document.getElementById('rekapKbmView').hidden = showExam;
+        document.getElementById('rekapUjianView').hidden = !showExam;
+        modeNav.querySelectorAll('.rekap-mode-btn').forEach(item =>
+            item.classList.toggle('active', item === button)
+        );
+    });
+
+    setExamRecapMonth();
+    document.getElementById('btnTampilkanUjian').addEventListener('click', () => loadExamRecap(session));
+    document.getElementById('btnBulanIniUjian').addEventListener('click', async () => {
+        setExamRecapMonth();
+        await loadExamRecap(session);
+    });
+    document.getElementById('btnExportCsvUjian').addEventListener('click', exportExamCsv);
+    document.getElementById('btnSalinTeksUjian').addEventListener('click', copyExamText);
+    document.getElementById('btnCopyGambarUjian').addEventListener('click', copyExamImage);
+    await loadExamRecap(session);
+}
+
+function examSlotData(record, slotNumber, teachersById, teacherStats) {
+    const type = record?.[`mumtahin${slotNumber}_tipe`];
+    if (type === 'guru' && record[`mumtahin${slotNumber}_guru_id`]) {
+        const guruId = record[`mumtahin${slotNumber}_guru_id`];
+        const guru = teachersById.get(guruId);
+        if (guruStats.has(guruId)) {
+            const stats = guruStats.get(guruId);
+            stats.total++;
+            const status = record[`mumtahin${slotNumber}_status`];
+            if (Object.prototype.hasOwnProperty.call(stats, status)) stats[status]++;
+        }
+        return {
+            name: guru?.nama || 'Guru tidak ditemukan',
+            status: record[`mumtahin${slotNumber}_status`] || '-',
+            type: 'guru'
+        };
+    }
+    if (type === 'silang') {
+        return {
+            name: record[`mumtahin${slotNumber}_nama_silang`] || 'Nama tidak tersedia',
+            status: '-',
+            type: 'silang'
+        };
+    }
+    return { name: record ? '-' : 'Belum diinput', status: '-', type: 'kosong' };
+}
+
+async function loadExamRecap(session) {
+    if (!Auth.isLembagaAdmin(session)) return;
+    const start = document.getElementById('rekapUjianStart').value;
+    const end = document.getElementById('rekapUjianEnd').value;
+    if (!start || !end) {
+        showToast('Isi rentang tanggal rekap ujian', 'warning');
+        return;
+    }
+    if (start > end) {
+        showToast('Tanggal mulai harus sebelum tanggal selesai', 'warning');
+        return;
+    }
+
+    updateExamRecapRangeLabel();
+    setExamRecapLoading(true);
+    const historyBody = document.getElementById('rekapUjianHistoryTable');
+    const summaryBody = document.getElementById('rekapUjianMumtahinTable');
+    historyBody.innerHTML = '<tr><td colspan="10" class="empty-state">Memuat riwayat ujian...</td></tr>';
+    summaryBody.innerHTML = '<tr><td colspan="7" class="empty-state">Memuat rekap mumtahin...</td></tr>';
+
+    try {
+        const schedules = await fetchAllRows(
+            db.from('jadwal_ujian')
+                .select('id, tanggal, sesi_ke, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_pelaksanaan, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama)')
+                .eq('lembaga_id', session.lembaga_id)
+                .gte('tanggal', start)
+                .lte('tanggal', end)
+                .order('tanggal')
+                .order('sesi_ke')
+        );
+        const scheduleIds = schedules.map(schedule => schedule.id);
+        const attendancePromise = scheduleIds.length
+            ? fetchAllRows(db.from('absen_ujian').select('*')
+                .eq('lembaga_id', session.lembaga_id)
+                .in('jadwal_ujian_id', scheduleIds))
+            : Promise.resolve([]);
+        const [attendance, teachers] = await Promise.all([
+            attendancePromise,
+            fetchAllRows(db.from('guru').select('id, nama, lembaga_id')
+                .eq('lembaga_id', session.lembaga_id)
+                .order('nama'))
+        ]);
+
+        const teachersById = new Map(teachers.map(teacher => [teacher.id, teacher]));
+        const attendanceBySchedule = new Map(attendance.map(record => [record.jadwal_ujian_id, record]));
+        const teacherStats = new Map(teachers.map(teacher => [teacher.id, {
+            id: teacher.id,
+            nama: teacher.nama,
+            total: 0,
+            hadir: 0,
+            izin: 0,
+            sakit: 0,
+            alpa: 0
+        }]));
+        const relation = value => Array.isArray(value) ? value[0] : value;
+
+        lastExamHistoryRows = schedules.map(schedule => {
+            const kelas = relation(schedule.kelas) || {};
+            const rombel = relation(schedule.rombel);
+            const ruang = relation(schedule.ruang_ujian);
+            const attendanceRecord = attendanceBySchedule.get(schedule.id);
+            const slot1 = examSlotData(attendanceRecord, 1, teachersById, teacherStats);
+            const slot2 = examSlotData(attendanceRecord, 2, teachersById, teacherStats);
+            const classLabel = rombel?.nama
+                ? `${kelas.nama || '-'} / ${rombel.nama}`
+                : `${kelas.nama || '-'} (seluruh rombel)`;
+            return {
+                date: schedule.tanggal,
+                hijriDate: HijriCalendar.format(new Date(`${schedule.tanggal}T00:00:00`)),
+                session: schedule.sesi_ke,
+                classLabel,
+                subject: schedule.mata_pelajaran,
+                kind: schedule.jenis_ujian,
+                location: schedule.mode_pelaksanaan === 'ruang'
+                    ? `Ruang ${ruang?.nama || '-'}`
+                    : `Kelas ${classLabel}`,
+                slot1,
+                slot2
+            };
+        });
+        lastExamMumtahinStats = [...teacherStats.values()].sort((a, b) => a.nama.localeCompare(b.nama));
+        renderExamRecapTables();
+
+        const period = `${formatTanggalShort(start)} – ${formatTanggalShort(end)}`;
+        document.getElementById('rekapUjianReportPeriod').textContent = period;
+        document.getElementById('rekapUjianRangeChip').textContent = period;
+    } catch (error) {
+        console.error('Gagal memuat rekap ujian:', error);
+        historyBody.innerHTML = `<tr><td colspan="10" class="empty-state">Gagal memuat: ${escapeExamHtml(error.message)}</td></tr>`;
+        summaryBody.innerHTML = `<tr><td colspan="7" class="empty-state">Gagal memuat: ${escapeExamHtml(error.message)}</td></tr>`;
+        showToast('Gagal memuat rekap ujian: ' + error.message, 'error');
+    } finally {
+        setExamRecapLoading(false);
+    }
+}
+
+function renderExamRecapTables() {
+    const summaryBody = document.getElementById('rekapUjianMumtahinTable');
+    if (lastExamMumtahinStats.length === 0) {
+        summaryBody.innerHTML = '<tr><td colspan="7" class="empty-state">Belum ada data guru internal.</td></tr>';
+    } else {
+        summaryBody.innerHTML = lastExamMumtahinStats.map((stats, index) => `
+            <tr>
+                <td>${index + 1}</td>
+                <td class="cell-strong">${escapeExamHtml(stats.nama)}</td>
+                <td>${stats.total}</td>
+                <td>${stats.hadir}</td>
+                <td>${stats.izin}</td>
+                <td>${stats.sakit}</td>
+                <td>${stats.alpa}</td>
+            </tr>
+        `).join('');
+    }
+
+    const historyBody = document.getElementById('rekapUjianHistoryTable');
+    if (lastExamHistoryRows.length === 0) {
+        historyBody.innerHTML = '<tr><td colspan="10" class="empty-state">Belum ada jadwal ujian pada rentang tanggal ini.</td></tr>';
+        return;
+    }
+    const renderSlotName = slot => slot.type === 'silang'
+        ? `<span class="exam-cross-badge">${escapeExamHtml(slot.name)} · Mumtahin Silang — Tidak masuk rekap absensi guru internal</span>`
+        : escapeExamHtml(slot.name);
+    const renderStatus = slot => slot.status === '-'
+        ? '-'
+        : escapeExamHtml(slot.status.charAt(0).toUpperCase() + slot.status.slice(1));
+
+    historyBody.innerHTML = lastExamHistoryRows.map(row => `
+        <tr>
+            <td>${escapeExamHtml(formatTanggalShort(row.date))}<small class="exam-hijri-date">${escapeExamHtml(row.hijriDate)}</small></td>
+            <td>${escapeExamHtml(row.session)}</td>
+            <td>${escapeExamHtml(row.classLabel)}</td>
+            <td class="cell-strong">${escapeExamHtml(row.subject)}</td>
+            <td>${row.kind === 'praktek' ? 'Praktek' : 'Tulis'}</td>
+            <td>${escapeExamHtml(row.location)}</td>
+            <td>${renderSlotName(row.slot1)}</td>
+            <td>${renderStatus(row.slot1)}</td>
+            <td>${renderSlotName(row.slot2)}</td>
+            <td>${renderStatus(row.slot2)}</td>
+        </tr>
+    `).join('');
+}
+
+function examCsvCell(value) {
+    return `"${String(value ?? '').replace(/"/g, '""')}"`;
+}
+
+function exportExamCsv() {
+    if (lastExamHistoryRows.length === 0 && lastExamMumtahinStats.length === 0) {
+        showToast('Belum ada data rekap ujian untuk diunduh', 'warning');
+        return;
+    }
+    const lines = [
+        ['Riwayat Ujian'].map(examCsvCell).join(';'),
+        ['Tanggal', 'Hijriyah', 'Sesi', 'Kelas/Rombel', 'Mata Pelajaran', 'Jenis', 'Lokasi', 'Mumtahin 1', 'Status 1', 'Mumtahin 2', 'Status 2'].map(examCsvCell).join(';'),
+        ...lastExamHistoryRows.map(row => [
+            row.date, row.hijriDate, row.session, row.classLabel, row.subject,
+            row.kind === 'praktek' ? 'Praktek' : 'Tulis', row.location,
+            row.slot1.name, row.slot1.status, row.slot2.name, row.slot2.status
+        ].map(examCsvCell).join(';')),
+        '',
+        ['Rekap Kehadiran Mumtahin Guru Lembaga'].map(examCsvCell).join(';'),
+        ['Nama Guru', 'Total Tugas', 'Hadir', 'Izin', 'Sakit', 'Alpa'].map(examCsvCell).join(';'),
+        ...lastExamMumtahinStats.map(stats =>
+            [stats.nama, stats.total, stats.hadir, stats.izin, stats.sakit, stats.alpa].map(examCsvCell).join(';')
+        )
+    ];
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `rekap-ujian-${document.getElementById('rekapUjianStart').value}_sd_${document.getElementById('rekapUjianEnd').value}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast('CSV rekap ujian berhasil diunduh', 'success');
+}
+
+function buildExamRecapText() {
+    const lines = [
+        '*REKAP UJIAN*',
+        `Periode: ${document.getElementById('rekapUjianRangeChip').textContent}`,
+        '',
+        '*Riwayat Pelaksanaan & Penugasan*'
+    ];
+    lastExamHistoryRows.forEach((row, index) => {
+        lines.push(`${index + 1}. ${formatTanggalShort(row.date)} (${row.hijriDate}) · Sesi ${row.session}`);
+        lines.push(`   ${row.classLabel} · ${row.subject} · ${row.kind === 'praktek' ? 'Praktek' : 'Tulis'} · ${row.location}`);
+        lines.push(`   Mumtahin 1: ${row.slot1.name} (${row.slot1.status}) · Mumtahin 2: ${row.slot2.name} (${row.slot2.status})`);
+    });
+    lines.push('', '*Kehadiran Mumtahin Guru Lembaga*');
+    lastExamMumtahinStats.forEach(stats =>
+        lines.push(`${stats.nama}: tugas ${stats.total}, hadir ${stats.hadir}, izin ${stats.izin}, sakit ${stats.sakit}, alpa ${stats.alpa}`)
+    );
+    return lines.join('\n');
+}
+
+async function copyExamText() {
+    if (lastExamHistoryRows.length === 0 && lastExamMumtahinStats.length === 0) {
+        showToast('Belum ada data rekap ujian untuk disalin', 'warning');
+        return;
+    }
+    const text = buildExamRecapText();
+    try {
+        await navigator.clipboard.writeText(text);
+    } catch (error) {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        textarea.remove();
+    }
+    showToast('Teks rekap ujian disalin', 'success');
+}
+
+async function copyExamImage() {
+    if (lastExamHistoryRows.length === 0 && lastExamMumtahinStats.length === 0) {
+        showToast('Belum ada data rekap ujian untuk disalin', 'warning');
+        return;
+    }
+    const button = document.getElementById('btnCopyGambarUjian');
+    button.disabled = true;
+    try {
+        const canvas = await html2canvas(document.getElementById('rekapUjianReport'), {
+            backgroundColor: '#ffffff',
+            scale: 2,
+            useCORS: true,
+            logging: false
+        });
+        const blob = await new Promise((resolve, reject) => canvas.toBlob(
+            result => result ? resolve(result) : reject(new Error('Gagal membuat gambar PNG')),
+            'image/png'
+        ));
+        try {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            showToast('Gambar rekap ujian disalin', 'success');
+        } catch {
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'rekap-ujian.png';
+            link.click();
+            URL.revokeObjectURL(url);
+            showToast('Gambar diunduh karena clipboard gambar tidak tersedia', 'info');
+        }
+    } catch (error) {
+        showToast('Gagal membuat gambar rekap ujian: ' + error.message, 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
 /* ========================
    DATA STORE
 ======================== */
@@ -177,6 +523,8 @@ let lastJadwalDetail = {};
 let lastEffectiveByLembaga = {};
 let lastGuruMap = {};
 let lastJamTambahanByGuru = {};
+let lastExamHistoryRows = [];
+let lastExamMumtahinStats = [];
 
 /* ========================
    LOAD DATA
@@ -217,27 +565,48 @@ async function loadRekap() {
         });
 
         // 2. Absen — PAGINATED
-        const absenData = await fetchAllRows(
-            db.from('absen').select('guru_id, jadwal_id, status, tanggal, guru_pengganti_id')
-              .gte('tanggal', startStr).lte('tanggal', endStr)
-        );
+        const selectedGuruIds = [...guruIds];
+        const absenData = selectedGuruIds.length
+            ? await fetchAllRows(
+                db.from('absen').select('guru_id, jadwal_id, status, tanggal, guru_pengganti_id')
+                  .gte('tanggal', startStr).lte('tanggal', endStr)
+                  .in('guru_id', selectedGuruIds)
+            )
+            : [];
 
         // 3. Hari libur — PAGINATED
-        const liburData = await fetchAllRows(
-            db.from('hari_libur').select('tanggal, lembaga_id')
-              .gte('tanggal', startStr).lte('tanggal', endStr)
-        );
+        let liburQuery = db.from('hari_libur').select('tanggal, lembaga_id')
+            .gte('tanggal', startStr).lte('tanggal', endStr);
+        const scopeLembagaId = session.lembaga_id || lembagaFilter;
+        if (scopeLembagaId) {
+            liburQuery = liburQuery.or(`lembaga_id.is.null,lembaga_id.eq.${scopeLembagaId}`);
+        }
+        const liburData = await fetchAllRows(liburQuery);
 
         // 3b. Hari ujian — PAGINATED
-        const ujianData = await fetchAllRows(
-            db.from('hari_ujian').select('tanggal_mulai, tanggal_selesai, lembaga_id')
-              .lte('tanggal_mulai', endStr).gte('tanggal_selesai', startStr)
-        );
+        let ujianQuery = db.from('hari_ujian').select('tanggal_mulai, tanggal_selesai, lembaga_id')
+            .lte('tanggal_mulai', endStr).gte('tanggal_selesai', startStr);
+        if (scopeLembagaId) {
+            ujianQuery = ujianQuery.or(`lembaga_id.is.null,lembaga_id.eq.${scopeLembagaId}`);
+        }
+        const ujianData = await fetchAllRows(ujianQuery);
+
+        let jadwalUjianData = [];
+        if (session.role === 'superadmin' || session.lembaga_id) {
+            let jadwalUjianQuery = db.from('jadwal_ujian').select('tanggal, lembaga_id')
+                .gte('tanggal', startStr).lte('tanggal', endStr);
+            if (session.lembaga_id) jadwalUjianQuery = jadwalUjianQuery.eq('lembaga_id', session.lembaga_id);
+            else if (lembagaFilter) jadwalUjianQuery = jadwalUjianQuery.eq('lembaga_id', lembagaFilter);
+            jadwalUjianData = await fetchAllRows(jadwalUjianQuery);
+        }
 
         // 4. Jadwal mingguan
-        const jadwalData = await fetchAllRows(
-            db.from('jadwal').select('id, guru_id, hari, rombel(nama), jam_pelajaran(jam_ke, jam_mulai, jam_selesai)')
-        );
+        const jadwalData = selectedGuruIds.length
+            ? await fetchAllRows(
+                db.from('jadwal').select('id, guru_id, hari, rombel(nama), jam_pelajaran(jam_ke, jam_mulai, jam_selesai)')
+                  .in('guru_id', selectedGuruIds)
+            )
+            : [];
         const slotsByGuruDay = {};
         lastJadwalDetail = {};
         jadwalData.forEach(j => {
@@ -255,10 +624,13 @@ async function loadRekap() {
         });
 
         // 5. Jam tambahan (guru pengganti)
-        const jamTambahData = await fetchAllRows(
-            db.from('jam_tambahan').select('guru_id, tanggal, jam_mulai, jam_selesai, keterangan')
-              .gte('tanggal', startStr).lte('tanggal', endStr)
-        );
+        const jamTambahData = selectedGuruIds.length
+            ? await fetchAllRows(
+                db.from('jam_tambahan').select('guru_id, tanggal, jam_mulai, jam_selesai, keterangan')
+                  .gte('tanggal', startStr).lte('tanggal', endStr)
+                  .in('guru_id', selectedGuruIds)
+            )
+            : [];
         const jamTambahanCount = {};
         lastJamTambahanByGuru = {};
         jamTambahData.forEach(jt => {
@@ -286,12 +658,17 @@ async function loadRekap() {
             const end = new Date(endStr + 'T00:00:00');
             while (d <= end) {
                 const ds = toLocalDateStr(d);
-                const isLibur = liburData.some(l => l.tanggal === ds && l.lembaga_id === lid);
+                const isLibur = liburData.some(l =>
+                    l.tanggal === ds && (!l.lembaga_id || l.lembaga_id === lid)
+                );
                 const isUjian = ujianData.some(u =>
                     ds >= u.tanggal_mulai && ds <= u.tanggal_selesai &&
                     (!u.lembaga_id || u.lembaga_id === lid)
                 );
-                if (d.getDay() !== 5 && !isLibur && !isUjian) {
+                const isJadwalUjian = jadwalUjianData.some(exam =>
+                    exam.tanggal === ds && exam.lembaga_id === lid
+                );
+                if (d.getDay() !== 5 && !isLibur && !isUjian && !isJadwalUjian) {
                     dates.push({ ds, dayName: DAY_NAME[d.getDay()] });
                 }
                 d.setDate(d.getDate() + 1);
@@ -314,6 +691,7 @@ async function loadRekap() {
             let jamHadir = 0, sakit = 0, izin = 0, alpha = 0;
 
             (lastAbsenByGuru[g.id] || []).forEach(a => {
+                if (!hkSet.has(a.tanggal)) return;
                 if (a.status === 'hadir') jamHadir++;
                 else if (a.status === 'sakit') sakit++;
                 else if (a.status === 'izin') izin++;
@@ -403,7 +781,10 @@ function showDetailGuru(guruId) {
     const row = lastRekapRows.find(r => r.id === guruId);
     if (!info || !row) return;
 
-    const records = (lastAbsenByGuru[guruId] || []).map(a => {
+    const effectiveDates = new Set(
+        (lastEffectiveByLembaga[row.lembagaId] || []).map(date => date.ds)
+    );
+    const records = (lastAbsenByGuru[guruId] || []).filter(a => effectiveDates.has(a.tanggal)).map(a => {
         const jd = lastJadwalDetail[a.jadwal_id] || {};
         const dayName = jd.hari || DAY_NAME[new Date(a.tanggal + 'T00:00:00').getDay()] || '-';
         return {

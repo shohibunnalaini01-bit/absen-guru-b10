@@ -83,6 +83,7 @@
         <button class="tab-btn" data-tab="tab-kelas"><i data-lucide="door-open"></i> Kelas & Rombel</button>
         <button class="tab-btn" data-tab="tab-jam"><i data-lucide="clock"></i> Jam Pelajaran</button>
         <button class="tab-btn" data-tab="tab-jadwal"><i data-lucide="calendar-days"></i> Jadwal Mengajar</button>
+        <button class="tab-btn" data-tab="tab-ujian" hidden><i data-lucide="book-open-check"></i> Jadwal & Ruang Ujian</button>
       </div>
 
       <!-- Tab 1: Data Guru -->
@@ -269,6 +270,89 @@
           </div>
         </div>
 
+      </div>
+
+      <!-- Tab khusus Admin Lembaga -->
+      <div class="tab-content" id="tab-ujian" hidden>
+        <div class="card">
+          <div class="card-header"><h3>Pengaturan Ruang Ujian</h3><i data-lucide="door-open" class="header-icon"></i></div>
+          <div class="card-body">
+            <form id="ruangUjianForm" class="form-inline">
+              <div class="form-group fg-grow">
+                <label for="ruangUjianNama">Nama Ruang</label>
+                <input type="text" id="ruangUjianNama" placeholder="Contoh: Ruang 01" required maxlength="100">
+              </div>
+              <button type="submit" class="btn btn-primary"><i data-lucide="plus"></i> Tambah Ruang</button>
+            </form>
+            <div class="table-wrapper" style="margin-top: 18px;">
+              <table class="data-table">
+                <thead><tr><th>Nama Ruang</th><th class="action-col">Aksi</th></tr></thead>
+                <tbody id="ruangUjianTable"><tr><td colspan="2" class="empty-state">Memuat data...</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card form-card crud-section">
+          <div class="card-header"><h3>Buat Jadwal Ujian</h3><i data-lucide="calendar-plus" class="header-icon"></i></div>
+          <div class="card-body">
+            <form id="jadwalUjianForm" class="form-inline">
+              <div class="form-group fg-md">
+                <label for="jadwalUjianTanggal">Tanggal Ujian</label>
+                <input type="date" id="jadwalUjianTanggal" required>
+                <small class="text-muted" id="jadwalUjianHijri">Tanggal Hijriyah akan ditampilkan di sini</small>
+              </div>
+              <div class="form-group fg-sm">
+                <label for="jadwalUjianSesi">Sesi Ke-</label>
+                <input type="number" id="jadwalUjianSesi" min="1" step="1" required>
+              </div>
+              <div class="form-group fg-md">
+                <label for="jadwalUjianKelas">Kelas / Tingkat</label>
+                <select id="jadwalUjianKelas" required><option value="">Memuat kelas...</option></select>
+              </div>
+              <div class="form-group fg-grow">
+                <label for="jadwalUjianMapel">Mata Pelajaran</label>
+                <input type="text" id="jadwalUjianMapel" placeholder="Nama mata pelajaran" required maxlength="120">
+              </div>
+              <div class="form-group fg-md">
+                <label for="jadwalUjianJenis">Jenis Ujian</label>
+                <select id="jadwalUjianJenis" required>
+                  <option value="tulis">Tulis</option>
+                  <option value="praktek">Praktek</option>
+                </select>
+              </div>
+              <div class="form-group fg-md">
+                <label for="jadwalUjianMode">Mode Pelaksanaan</label>
+                <select id="jadwalUjianMode" required>
+                  <option value="ruang">Per Ruang</option>
+                  <option value="kelas">Per Kelas / Rombel</option>
+                </select>
+              </div>
+              <div class="form-group fg-md" id="jadwalUjianRuangGroup">
+                <label for="jadwalUjianRuang">Ruang Ujian</label>
+                <select id="jadwalUjianRuang"><option value="">Pilih ruang</option></select>
+              </div>
+              <div class="form-group fg-md" id="jadwalUjianRombelGroup" hidden>
+                <label for="jadwalUjianRombel">Rombel (opsional)</label>
+                <select id="jadwalUjianRombel"><option value="">Seluruh rombel di kelas</option></select>
+              </div>
+              <button type="submit" class="btn btn-primary"><i data-lucide="plus"></i> Simpan Jadwal</button>
+            </form>
+            <p class="exam-form-hint" id="jadwalUjianModeHint">Ujian tulis dapat dijadwalkan per ruang atau per kelas/rombel.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3>Daftar Jadwal Ujian</h3></div>
+          <div class="card-body">
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead><tr><th>Tanggal</th><th>Hijriyah</th><th>Sesi</th><th>Kelas / Rombel</th><th>Mata Pelajaran</th><th>Jenis</th><th>Lokasi</th><th class="action-col">Aksi</th></tr></thead>
+                <tbody id="jadwalUjianTable"><tr><td colspan="8" class="empty-state">Memuat data...</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       </div>
 
     </div>

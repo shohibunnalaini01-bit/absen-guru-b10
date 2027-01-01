@@ -413,7 +413,7 @@ async function loadAttendanceReminder(session) {
             }
         };
 
-        const [jadwalRows, absenRows, liburResult, ujianResult] = await Promise.all([
+        const [jadwalRows, absenRows, liburResult, ujianResult, ujianJadwalResult] = await Promise.all([
             fetchAllPages(() => db.from('jadwal')
                 .select('id, rombel_id, hari')
                 .in('rombel_id', rombelIds)
@@ -428,14 +428,22 @@ async function loadAttendanceReminder(session) {
             db.from('hari_libur')
                 .select('tanggal, lembaga_id')
                 .gte('tanggal', startDate)
-                .lte('tanggal', endDate),
+                .lte('tanggal', endDate)
+                .or(`lembaga_id.is.null,lembaga_id.eq.${session.lembaga_id}`),
             db.from('hari_ujian')
                 .select('tanggal_mulai, tanggal_selesai, lembaga_id')
                 .lte('tanggal_mulai', endDate)
                 .gte('tanggal_selesai', startDate)
+                .or(`lembaga_id.is.null,lembaga_id.eq.${session.lembaga_id}`),
+            db.from('jadwal_ujian')
+                .select('tanggal')
+                .eq('lembaga_id', session.lembaga_id)
+                .gte('tanggal', startDate)
+                .lte('tanggal', endDate)
         ]);
         if (liburResult.error) throw liburResult.error;
         if (ujianResult.error) throw ujianResult.error;
+        if (ujianJadwalResult.error) throw ujianJadwalResult.error;
 
         const schedulesByWeekday = new Map();
         jadwalRows.forEach(jadwal => {
@@ -457,6 +465,7 @@ async function loadAttendanceReminder(session) {
         const exams = (ujianResult.data || []).filter(exam =>
             !exam.lembaga_id || exam.lembaga_id === session.lembaga_id
         );
+        const scheduledExamDates = new Set((ujianJadwalResult.data || []).map(exam => exam.tanggal));
 
         const scheduledDays = [];
         let currentDate = new Date(`${startDate}T00:00:00`);
@@ -467,7 +476,7 @@ async function loadAttendanceReminder(session) {
             const dayName = dayNames[weekday];
             const isExam = exams.some(exam =>
                 date >= exam.tanggal_mulai && date <= exam.tanggal_selesai
-            );
+            ) || scheduledExamDates.has(date);
             if (weekday !== 5 && !holidays.has(date) && !isExam && dayName) {
                 const schedules = schedulesByWeekday.get(dayName);
                 if (schedules && schedules.size > 0) {
@@ -593,17 +602,63 @@ async function loadDashboardData(session) {
         const startStr = formatD(startDateMasehi);
         const endStr = todayLocal();
 
-        const [lembagaRes, guruRes, absenRes, liburRes] = await Promise.all([
-            db.from('lembaga').select('*').order('kode'),
-            db.from('guru').select('id, lembaga_id'),
-            db.from('absen').select('guru_id, status, tanggal').gte('tanggal', startStr).lte('tanggal', endStr),
-            db.from('hari_libur').select('tanggal, lembaga_id')
+        const isScopedAdmin = Auth.isLembagaAdmin(session);
+        let lembagaQuery = db.from('lembaga').select('*').order('kode');
+        let guruQuery = db.from('guru').select('id, lembaga_id');
+        let liburQuery = db.from('hari_libur').select('tanggal, lembaga_id');
+        let hariUjianQuery = db.from('hari_ujian').select('tanggal_mulai, tanggal_selesai, lembaga_id')
+            .lte('tanggal_mulai', endStr)
+            .gte('tanggal_selesai', startStr);
+        let jadwalUjianQuery = null;
+
+        if (isScopedAdmin) {
+            lembagaQuery = lembagaQuery.eq('id', session.lembaga_id);
+            guruQuery = guruQuery.eq('lembaga_id', session.lembaga_id);
+            liburQuery = liburQuery.or(`lembaga_id.is.null,lembaga_id.eq.${session.lembaga_id}`);
+            hariUjianQuery = hariUjianQuery.or(`lembaga_id.is.null,lembaga_id.eq.${session.lembaga_id}`);
+            jadwalUjianQuery = db.from('jadwal_ujian').select('tanggal, lembaga_id')
+                .eq('lembaga_id', session.lembaga_id)
+                .gte('tanggal', startStr)
+                .lte('tanggal', endStr);
+        } else if (session.role === 'superadmin') {
+            jadwalUjianQuery = db.from('jadwal_ujian').select('tanggal, lembaga_id')
+                .gte('tanggal', startStr)
+                .lte('tanggal', endStr);
+        } else if (session.lembaga_id) {
+            jadwalUjianQuery = db.from('jadwal_ujian').select('tanggal, lembaga_id')
+                .eq('lembaga_id', session.lembaga_id)
+                .gte('tanggal', startStr)
+                .lte('tanggal', endStr);
+        }
+
+        const jadwalUjianPromise = jadwalUjianQuery || Promise.resolve({ data: [], error: null });
+        const [lembagaRes, guruRes, liburRes, hariUjianRes, jadwalUjianRes] = await Promise.all([
+            lembagaQuery,
+            guruQuery,
+            liburQuery,
+            hariUjianQuery,
+            jadwalUjianPromise
         ]);
+        const failedResult = [lembagaRes, guruRes, liburRes, hariUjianRes, jadwalUjianRes]
+            .find(result => result.error);
+        if (failedResult) throw failedResult.error;
 
         const lembagaData = lembagaRes.data || [];
         const guruData = guruRes.data || [];
-        const absenData = absenRes.data || [];
+        const guruIds = guruData.map(guru => guru.id);
+        let absenData = [];
+        if (!isScopedAdmin || guruIds.length > 0) {
+            let absenQuery = db.from('absen').select('guru_id, status, tanggal')
+                .gte('tanggal', startStr).lte('tanggal', endStr);
+            if (isScopedAdmin) absenQuery = absenQuery.in('guru_id', guruIds);
+            const absenRes = await absenQuery;
+            if (absenRes.error) throw absenRes.error;
+            absenData = absenRes.data || [];
+        }
+
         const liburData = liburRes.data || [];
+        const hariUjianData = hariUjianRes.data || [];
+        const jadwalUjianData = jadwalUjianRes.data || [];
 
         // Pre-index absen per tanggal (biar loop ringan)
         const absenByDate = {};
@@ -638,8 +693,17 @@ async function loadDashboardData(session) {
             let hadirCount = 0;
 
             monthDates.forEach(dateStr => {
-                const isLibur = liburData.some(l => l.tanggal === dateStr && l.lembaga_id === lembaga.id);
-                if (isLibur) return;
+                const isLibur = liburData.some(l =>
+                    l.tanggal === dateStr && (!l.lembaga_id || l.lembaga_id === lembaga.id)
+                );
+                const isHariUjian = hariUjianData.some(day =>
+                    (!day.lembaga_id || day.lembaga_id === lembaga.id) &&
+                    dateStr >= day.tanggal_mulai && dateStr <= day.tanggal_selesai
+                );
+                const isJadwalUjian = jadwalUjianData.some(exam =>
+                    exam.lembaga_id === lembaga.id && exam.tanggal === dateStr
+                );
+                if (isLibur || isHariUjian || isJadwalUjian) return;
 
                 effectiveDays++;
                 (absenByDate[dateStr] || []).forEach(a => {

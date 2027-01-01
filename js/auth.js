@@ -113,6 +113,16 @@ const Auth = {
         return this.getRole() ? this.getRole().startsWith('admin_') : false;
     },
 
+    isLembagaAdmin: function(session = null) {
+        const activeSession = session || this.getSession();
+        return Boolean(
+            activeSession &&
+            activeSession.lembaga_id &&
+            activeSession.role !== 'superadmin' &&
+            activeSession.role.startsWith('admin_')
+        );
+    },
+
     isPengabsen: function() {
         return this.getRole() ? this.getRole().startsWith('pengabsen_') : false;
     },

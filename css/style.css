@@ -722,6 +722,14 @@ input[type="checkbox"] { accent-color: var(--primary); }
   transition: all 0.2s ease;
 }
 
+.tab-btn[hidden],
+#jadwalUjianRuangGroup[hidden],
+#jadwalUjianRombelGroup[hidden],
+.exam-guru-fields[hidden],
+.exam-cross-fields[hidden] {
+  display: none !important;
+}
+
 .tab-btn svg { width: 15px; height: 15px; }
 
 /* Sayap miring kiri & kanan — bentuk trapezoid */
@@ -762,6 +770,165 @@ input[type="checkbox"] { accent-color: var(--primary); }
 
 .tab-content { display: none; }
 .tab-content.active { display: block; }
+.tab-content[hidden] { display: none !important; }
+
+.rekap-mode-nav {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.rekap-mode-nav[hidden],
+#rekapKbmView[hidden],
+#rekapUjianView[hidden],
+#ujianAbsensiContainer[hidden] {
+  display: none !important;
+}
+
+.rekap-mode-btn {
+  padding: 10px 18px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-pill);
+  color: var(--primary-deep);
+  background: var(--bg-white);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.rekap-mode-btn.active {
+  color: #ffffff;
+  background: var(--primary-deep);
+  border-color: var(--primary-deep);
+}
+
+.exam-form-hint {
+  margin: 16px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.exam-attendance-container {
+  display: grid;
+  gap: 18px;
+}
+
+.exam-attendance-heading {
+  padding: 18px 22px;
+  border-radius: var(--border-radius);
+  background: linear-gradient(135deg, #ecfdf5, #fffbeb);
+  border: 1px solid var(--border-color);
+}
+
+.exam-attendance-heading h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.exam-attendance-heading p,
+.exam-schedule-heading p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+}
+
+.exam-location-group {
+  display: grid;
+  gap: 12px;
+}
+
+.exam-location-heading {
+  margin: 0;
+  padding-bottom: 8px;
+  color: var(--primary-deep);
+  border-bottom: 1px solid var(--border-color);
+  font-size: 1rem;
+}
+
+.exam-schedule-card { padding: 22px; }
+.exam-schedule-heading h3 { margin: 0; }
+
+.exam-mumtahin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.exam-mumtahin-slot {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-soft);
+}
+
+.exam-mumtahin-slot h4 {
+  margin: 0;
+  color: var(--primary-deep);
+}
+
+.exam-mumtahin-slot label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-main);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.exam-mumtahin-slot select,
+.exam-mumtahin-slot input {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--text-main);
+  font: inherit;
+}
+
+.exam-guru-fields,
+.exam-cross-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.exam-cross-fields { grid-template-columns: 1fr; }
+.exam-guru-fields[hidden],
+.exam-cross-fields[hidden] { display: none !important; }
+
+.exam-cross-badge {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 999px;
+  color: #78350f;
+  background: #fef3c7;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.exam-card-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.exam-save-state,
+.exam-hijri-date {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.exam-hijri-date { margin-top: 3px; }
 
 /* ============================================================
    07. MODAL
@@ -3280,4 +3447,19 @@ input[type="checkbox"] { accent-color: var(--primary); }
 @media (max-width: 768px) and (max-height: 500px) {
   .modal-content { max-height: 94vh; }
   .guru-picker-list { max-height: 40vh; }
+}
+
+@media (max-width: 768px) {
+  .exam-mumtahin-grid,
+  .exam-guru-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .exam-card-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .exam-card-actions .btn { width: 100%; }
+  .rekap-mode-nav { flex-wrap: wrap; }
 }

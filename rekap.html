@@ -73,6 +73,12 @@
 
     <div class="content-area">
 
+      <div class="rekap-mode-nav" id="rekapModeNav" hidden>
+        <button type="button" class="rekap-mode-btn active" data-rekap-mode="kbm">Rekap KBM Reguler</button>
+        <button type="button" class="rekap-mode-btn" data-rekap-mode="ujian">Rekap Ujian</button>
+      </div>
+
+      <section id="rekapKbmView">
       <!-- Filter -->
       <div class="card rekap-filter-card">
         <div class="card-header">
@@ -152,6 +158,64 @@
           <i data-lucide="download"></i> Unduh CSV (Excel)
         </button>
       </div>
+      </section>
+
+      <section id="rekapUjianView" hidden>
+        <div class="card rekap-filter-card">
+          <div class="card-header">
+            <h3>Filter Rekap Ujian</h3>
+            <span class="card-chip" id="rekapUjianRangeChip">-</span>
+          </div>
+          <div class="card-body">
+            <div class="form-inline">
+              <div class="form-group fg-md">
+                <label for="rekapUjianStart">Tanggal Mulai</label>
+                <input type="date" id="rekapUjianStart">
+              </div>
+              <div class="form-group fg-md">
+                <label for="rekapUjianEnd">Tanggal Selesai</label>
+                <input type="date" id="rekapUjianEnd">
+              </div>
+              <button type="button" class="btn btn-primary" id="btnTampilkanUjian"><i data-lucide="search"></i> Tampilkan</button>
+              <button type="button" class="btn btn-secondary" id="btnBulanIniUjian"><i data-lucide="moon-star"></i> Bulan Ini</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="rekapUjianReport">
+          <div class="card">
+            <div class="card-header">
+              <h3>Rekap Kehadiran Mumtahin Guru Lembaga</h3>
+              <span class="card-chip" id="rekapUjianReportPeriod">-</span>
+            </div>
+            <div class="card-body">
+              <div class="table-wrapper">
+                <table class="rekap-table">
+                  <thead><tr><th>No</th><th>Nama Guru</th><th>Total Tugas</th><th>Hadir</th><th>Izin</th><th>Sakit</th><th>Alpa</th></tr></thead>
+                  <tbody id="rekapUjianMumtahinTable"><tr><td colspan="7" class="empty-state">Pilih rentang tanggal dan muat rekap.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h3>Riwayat Pelaksanaan &amp; Penugasan Ujian</h3></div>
+            <div class="card-body">
+              <div class="table-wrapper">
+                <table class="rekap-table">
+                  <thead><tr><th>Tanggal</th><th>Sesi</th><th>Kelas / Rombel</th><th>Mata Pelajaran</th><th>Jenis</th><th>Lokasi</th><th>Mumtahin 1</th><th>Status 1</th><th>Mumtahin 2</th><th>Status 2</th></tr></thead>
+                  <tbody id="rekapUjianHistoryTable"><tr><td colspan="10" class="empty-state">Pilih rentang tanggal dan muat rekap.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="export-section">
+          <button class="btn-export btn-export-wa" id="btnSalinTeksUjian"><i data-lucide="clipboard-copy"></i> Salin Teks</button>
+          <button class="btn-export btn-export-img" id="btnCopyGambarUjian"><i data-lucide="image"></i> Copy Gambar</button>
+          <button class="btn-success" id="btnExportCsvUjian"><i data-lucide="download"></i> Unduh CSV</button>
+        </div>
+      </section>
 
     </div>
   </main>
