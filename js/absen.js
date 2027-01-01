@@ -188,10 +188,10 @@ async function loadAbsensi() {
 
         const [examScheduleResult, hariUjianResult] = await Promise.all([
             db.from('jadwal_ujian')
-                .select('id, lembaga_id, tanggal, sesi_ke, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_pelaksanaan, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama)')
+                .select('id, lembaga_id, tanggal, jam_ke, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_tempat, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama_ruang)')
                 .eq('lembaga_id', lembagaId)
                 .eq('tanggal', tanggal)
-                .order('sesi_ke')
+                .order('jam_ke')
                 .order('mata_pelajaran'),
             db.from('hari_ujian')
                 .select('keterangan, lembaga_id')
@@ -425,7 +425,7 @@ async function loadExamAttendance(tanggal, lembagaId, schedules) {
     const scheduleIds = schedules.map(schedule => schedule.id);
     const [attendanceResult, teachersResult] = await Promise.all([
         db.from('absen_ujian')
-            .select('*')
+            .select('id, jadwal_ujian_id, lembaga_id, tanggal, mumtahin1_tipe, mumtahin1_guru_id, mumtahin1_nama_silang, mumtahin1_status, mumtahin2_tipe, mumtahin2_guru_id, mumtahin2_nama_silang, mumtahin2_status, catatan, created_at')
             .eq('lembaga_id', lembagaId)
             .in('jadwal_ujian_id', scheduleIds),
         db.from('guru')
@@ -456,8 +456,8 @@ async function loadExamAttendance(tanggal, lembagaId, schedules) {
         const classLabel = schedule.rombel?.nama
             ? `${className} / ${schedule.rombel.nama}`
             : `${className} (seluruh rombel)`;
-        const groupTitle = schedule.mode_pelaksanaan === 'ruang'
-            ? `Ruang ${schedule.ruang_ujian?.nama || '-'}`
+        const groupTitle = schedule.mode_tempat === 'ruang'
+            ? `Ruang ${schedule.ruang_ujian?.nama_ruang || '-'}`
             : `Kelas ${classLabel}`;
         if (!scheduleGroups.has(groupTitle)) scheduleGroups.set(groupTitle, []);
         scheduleGroups.get(groupTitle).push({ schedule, classLabel });
@@ -472,13 +472,13 @@ async function loadExamAttendance(tanggal, lembagaId, schedules) {
                 <h3 class="exam-location-heading">${escapeExamText(groupTitle)}</h3>
                 ${group.map(({ schedule, classLabel }) => {
             const record = attendanceBySchedule.get(schedule.id);
-            const classContext = schedule.mode_pelaksanaan === 'ruang' ? `${classLabel} · ` : '';
+            const classContext = schedule.mode_tempat === 'ruang' ? `${classLabel} · ` : '';
             return `
-                <article class="card exam-schedule-card" data-exam-schedule-id="${schedule.id}">
+                <article class="card exam-schedule-card" data-exam-schedule-id="${schedule.id}" data-exam-date="${schedule.tanggal}">
                     <header class="exam-schedule-heading">
                         <div>
                             <h3>${escapeExamText(schedule.mata_pelajaran)}</h3>
-                            <p>${escapeExamText(classContext)}Sesi ${escapeExamText(schedule.sesi_ke)} · ${schedule.jenis_ujian === 'praktek' ? 'Praktek' : 'Tulis'}</p>
+                            <p>${escapeExamText(classContext)}Jam ${escapeExamText(schedule.jam_ke)} · ${schedule.jenis_ujian === 'praktek' ? 'Praktek' : 'Tulis'}</p>
                         </div>
                     </header>
                     <div class="exam-mumtahin-grid">
@@ -578,7 +578,7 @@ async function saveExamAssignment(card, lembagaId, teachers) {
     const assignment = {
         jadwal_ujian_id: card.dataset.examScheduleId,
         lembaga_id: session.lembaga_id,
-        updated_at: new Date().toISOString()
+        tanggal: card.dataset.examDate
     };
 
     for (const slot of [1, 2]) {

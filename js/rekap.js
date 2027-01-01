@@ -284,16 +284,17 @@ async function loadExamRecap(session) {
     try {
         const schedules = await fetchAllRows(
             db.from('jadwal_ujian')
-                .select('id, tanggal, sesi_ke, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_pelaksanaan, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama)')
+                .select('id, tanggal, jam_ke, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_tempat, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama_ruang)')
                 .eq('lembaga_id', session.lembaga_id)
                 .gte('tanggal', start)
                 .lte('tanggal', end)
                 .order('tanggal')
-                .order('sesi_ke')
+                .order('jam_ke')
         );
         const scheduleIds = schedules.map(schedule => schedule.id);
         const attendancePromise = scheduleIds.length
-            ? fetchAllRows(db.from('absen_ujian').select('*')
+            ? fetchAllRows(db.from('absen_ujian')
+                .select('id, jadwal_ujian_id, lembaga_id, tanggal, mumtahin1_tipe, mumtahin1_guru_id, mumtahin1_nama_silang, mumtahin1_status, mumtahin2_tipe, mumtahin2_guru_id, mumtahin2_nama_silang, mumtahin2_status, catatan, created_at')
                 .eq('lembaga_id', session.lembaga_id)
                 .in('jadwal_ujian_id', scheduleIds))
             : Promise.resolve([]);
@@ -330,12 +331,12 @@ async function loadExamRecap(session) {
             return {
                 date: schedule.tanggal,
                 hijriDate: HijriCalendar.format(new Date(`${schedule.tanggal}T00:00:00`)),
-                session: schedule.sesi_ke,
+                jamKe: schedule.jam_ke,
                 classLabel,
                 subject: schedule.mata_pelajaran,
                 kind: schedule.jenis_ujian,
-                location: schedule.mode_pelaksanaan === 'ruang'
-                    ? `Ruang ${ruang?.nama || '-'}`
+                location: schedule.mode_tempat === 'ruang'
+                    ? `Ruang ${ruang?.nama_ruang || '-'}`
                     : `Kelas ${classLabel}`,
                 slot1,
                 slot2
@@ -390,7 +391,7 @@ function renderExamRecapTables() {
     historyBody.innerHTML = lastExamHistoryRows.map(row => `
         <tr>
             <td>${escapeExamHtml(formatTanggalShort(row.date))}<small class="exam-hijri-date">${escapeExamHtml(row.hijriDate)}</small></td>
-            <td>${escapeExamHtml(row.session)}</td>
+            <td>${escapeExamHtml(row.jamKe)}</td>
             <td>${escapeExamHtml(row.classLabel)}</td>
             <td class="cell-strong">${escapeExamHtml(row.subject)}</td>
             <td>${row.kind === 'praktek' ? 'Praktek' : 'Tulis'}</td>
@@ -414,9 +415,9 @@ function exportExamCsv() {
     }
     const lines = [
         ['Riwayat Ujian'].map(examCsvCell).join(';'),
-        ['Tanggal', 'Hijriyah', 'Sesi', 'Kelas/Rombel', 'Mata Pelajaran', 'Jenis', 'Lokasi', 'Mumtahin 1', 'Status 1', 'Mumtahin 2', 'Status 2'].map(examCsvCell).join(';'),
+        ['Tanggal', 'Hijriyah', 'Jam Ke', 'Kelas/Rombel', 'Mata Pelajaran', 'Jenis', 'Lokasi', 'Mumtahin 1', 'Status 1', 'Mumtahin 2', 'Status 2'].map(examCsvCell).join(';'),
         ...lastExamHistoryRows.map(row => [
-            row.date, row.hijriDate, row.session, row.classLabel, row.subject,
+            row.date, row.hijriDate, row.jamKe, row.classLabel, row.subject,
             row.kind === 'praktek' ? 'Praktek' : 'Tulis', row.location,
             row.slot1.name, row.slot1.status, row.slot2.name, row.slot2.status
         ].map(examCsvCell).join(';')),
@@ -445,7 +446,7 @@ function buildExamRecapText() {
         '*Riwayat Pelaksanaan & Penugasan*'
     ];
     lastExamHistoryRows.forEach((row, index) => {
-        lines.push(`${index + 1}. ${formatTanggalShort(row.date)} (${row.hijriDate}) · Sesi ${row.session}`);
+        lines.push(`${index + 1}. ${formatTanggalShort(row.date)} (${row.hijriDate}) · Jam ${row.jamKe}`);
         lines.push(`   ${row.classLabel} · ${row.subject} · ${row.kind === 'praktek' ? 'Praktek' : 'Tulis'} · ${row.location}`);
         lines.push(`   Mumtahin 1: ${row.slot1.name} (${row.slot1.status}) · Mumtahin 2: ${row.slot2.name} (${row.slot2.status})`);
     });

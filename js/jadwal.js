@@ -152,14 +152,14 @@ function formatExamDate(dateString) {
 async function loadExamManagementData(session) {
     const lembagaId = session.lembaga_id;
     const [roomResult, classResult, rombelResult, scheduleResult] = await Promise.all([
-        db.from('ruang_ujian').select('id, nama').eq('lembaga_id', lembagaId).order('nama'),
+        db.from('ruang_ujian').select('id, nama_ruang').eq('lembaga_id', lembagaId).order('nama_ruang'),
         db.from('kelas').select('id, nama, tingkat').eq('lembaga_id', lembagaId).order('tingkat').order('nama'),
         db.from('rombel').select('id, nama, kelas_id').eq('lembaga_id', lembagaId).order('nama'),
         db.from('jadwal_ujian')
-            .select('id, tanggal, sesi_ke, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_pelaksanaan, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama)')
+            .select('id, tanggal, jam_ke, kelas_id, rombel_id, mata_pelajaran, jenis_ujian, mode_tempat, ruang_id, kelas(nama, tingkat), rombel(nama), ruang_ujian(nama_ruang)')
             .eq('lembaga_id', lembagaId)
             .order('tanggal', { ascending: false })
-            .order('sesi_ke')
+            .order('jam_ke')
     ]);
     const failed = [roomResult, classResult, rombelResult, scheduleResult].find(result => result.error);
     if (failed) throw failed.error;
@@ -171,7 +171,7 @@ async function loadExamManagementData(session) {
     document.getElementById('jadwalUjianKelas').innerHTML = '<option value="">Pilih kelas</option>' +
         examClassRows.map(item => `<option value="${item.id}">${escapeExamHtml(item.nama)}${item.tingkat ? ` (Tingkat ${escapeExamHtml(item.tingkat)})` : ''}</option>`).join('');
     document.getElementById('jadwalUjianRuang').innerHTML = '<option value="">Pilih ruang</option>' +
-        examRoomRows.map(room => `<option value="${room.id}">${escapeExamHtml(room.nama)}</option>`).join('');
+        examRoomRows.map(room => `<option value="${room.id}">${escapeExamHtml(room.nama_ruang)}</option>`).join('');
 
     renderExamRoomTable();
     renderExamScheduleTable(scheduleResult.data || []);
@@ -185,8 +185,8 @@ function renderExamRoomTable() {
     }
     tbody.innerHTML = examRoomRows.map(room => `
         <tr>
-            <td class="cell-strong">${escapeExamHtml(room.nama)}</td>
-            <td class="action-col"><button type="button" class="btn-icon btn-icon-delete" data-delete-exam-room="${room.id}" data-room-name="${escapeExamHtml(room.nama)}" title="Hapus ruang"><i data-lucide="trash-2"></i></button></td>
+            <td class="cell-strong">${escapeExamHtml(room.nama_ruang)}</td>
+            <td class="action-col"><button type="button" class="btn-icon btn-icon-delete" data-delete-exam-room="${room.id}" data-room-name="${escapeExamHtml(room.nama_ruang)}" title="Hapus ruang"><i data-lucide="trash-2"></i></button></td>
         </tr>
     `).join('');
     lucide.createIcons();
@@ -203,13 +203,13 @@ function renderExamScheduleTable(schedules) {
         const date = formatExamDate(schedule.tanggal);
         const className = schedule.kelas?.nama || '-';
         const classLabel = schedule.rombel?.nama ? `${className} / ${schedule.rombel.nama}` : className;
-        const location = schedule.mode_pelaksanaan === 'ruang'
-            ? `Ruang ${schedule.ruang_ujian?.nama || '-'}`
+        const location = schedule.mode_tempat === 'ruang'
+            ? `Ruang ${schedule.ruang_ujian?.nama_ruang || '-'}`
             : `Kelas ${classLabel}`;
         return `<tr>
             <td>${date.masehi}</td>
             <td>${date.hijri}</td>
-            <td>${escapeExamHtml(schedule.sesi_ke)}</td>
+            <td>${escapeExamHtml(schedule.jam_ke)}</td>
             <td>${escapeExamHtml(classLabel)}</td>
             <td class="cell-strong">${escapeExamHtml(schedule.mata_pelajaran)}</td>
             <td>${schedule.jenis_ujian === 'praktek' ? 'Praktek' : 'Tulis'}</td>
@@ -256,12 +256,12 @@ function renderExamHijriDate() {
 
 async function addExamRoom(event, session) {
     event.preventDefault();
-    const nama = document.getElementById('ruangUjianNama').value.trim();
-    if (!nama || !Auth.isLembagaAdmin(session)) return;
+    const namaRuang = document.getElementById('ruangUjianNama').value.trim();
+    if (!namaRuang || !Auth.isLembagaAdmin(session)) return;
 
     try {
         const { error } = await db.from('ruang_ujian').insert({
-            nama,
+            nama_ruang: namaRuang,
             lembaga_id: session.lembaga_id
         });
         if (error) throw error;
@@ -279,17 +279,17 @@ async function addExamSchedule(event, session) {
     if (!Auth.isLembagaAdmin(session)) return;
 
     const tanggal = document.getElementById('jadwalUjianTanggal').value;
-    const sesiKe = Number(document.getElementById('jadwalUjianSesi').value);
+    const jamKe = Number(document.getElementById('jadwalUjianJamKe').value);
     const kelasId = document.getElementById('jadwalUjianKelas').value;
     const mataPelajaran = document.getElementById('jadwalUjianMapel').value.trim();
     const jenis = document.getElementById('jadwalUjianJenis').value;
-    const mode = jenis === 'praktek' ? 'kelas' : document.getElementById('jadwalUjianMode').value;
-    const ruangId = mode === 'ruang' ? document.getElementById('jadwalUjianRuang').value : null;
-    const rombelId = mode === 'kelas' ? document.getElementById('jadwalUjianRombel').value || null : null;
+    const modeTempat = jenis === 'praktek' ? 'kelas' : document.getElementById('jadwalUjianMode').value;
+    const ruangId = modeTempat === 'ruang' ? document.getElementById('jadwalUjianRuang').value : null;
+    const rombelId = modeTempat === 'kelas' ? document.getElementById('jadwalUjianRombel').value || null : null;
 
-    if (!tanggal || !Number.isInteger(sesiKe) || sesiKe < 1 || !kelasId || !mataPelajaran ||
-        !['tulis', 'praktek'].includes(jenis) || !['ruang', 'kelas'].includes(mode) ||
-        (mode === 'ruang' && !ruangId) || (jenis === 'praktek' && mode !== 'kelas')) {
+    if (!tanggal || !Number.isInteger(jamKe) || jamKe < 1 || !kelasId || !mataPelajaran ||
+        !['tulis', 'praktek'].includes(jenis) || !['ruang', 'kelas'].includes(modeTempat) ||
+        (modeTempat === 'ruang' && !ruangId) || (jenis === 'praktek' && modeTempat !== 'kelas')) {
         showToast('Lengkapi data jadwal ujian dengan benar', 'warning');
         return;
     }
@@ -298,12 +298,12 @@ async function addExamSchedule(event, session) {
         const { error } = await db.from('jadwal_ujian').insert({
             lembaga_id: session.lembaga_id,
             tanggal,
-            sesi_ke: sesiKe,
+            jam_ke: jamKe,
             kelas_id: kelasId,
             rombel_id: rombelId,
             mata_pelajaran: mataPelajaran,
             jenis_ujian: jenis,
-            mode_pelaksanaan: mode,
+            mode_tempat: modeTempat,
             ruang_id: ruangId
         });
         if (error) throw error;
