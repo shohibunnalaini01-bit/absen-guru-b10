@@ -834,7 +834,7 @@ async function loadRekap() {
                 lembagaId: g.lembaga_id,
                 hk, jamMaks, jamHadir, jamTambahan, sakit, izin, alpha, tanpaKet, persen
             };
-        });
+        }).filter(row => row.hk > 0 || row.jamMaks > 0 || row.jamTambahan > 0);
 
         rows.sort((a, b) => b.persen - a.persen || b.jamHadir - a.jamHadir);
         lastRekapRows = rows;
