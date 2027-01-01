@@ -1168,27 +1168,29 @@ function createRekapImageTemplate() {
     const end = document.getElementById('rekapEnd').value;
     const institutionName = getRekapImageInstitutionName();
     const classNames = getRekapImageClassNames();
-    const printedAt = new Intl.DateTimeFormat('id-ID', {
-        dateStyle: 'long',
-        timeStyle: 'short',
-        timeZone: 'Asia/Jakarta'
-    }).format(new Date());
     const headers = ['No', 'Nama Guru', 'HK', 'Jam', 'Hadir', 'Tambahan', 'Sakit', 'Izin', 'Alpa', 'Persentase'];
     const cellStyle = 'padding:12px 9px;border:1px solid #d1d5db;text-align:center;vertical-align:middle';
-    const rowsHtml = lastRekapRows.map((row, index) => `
-        <tr style="background:${index % 2 ? '#f3f7f5' : '#ffffff'}">
-            <td style="${cellStyle}">${index + 1}</td>
-            <td style="${cellStyle};text-align:left;font-weight:600">${escapeExamHtml(row.nama)}</td>
-            <td style="${cellStyle}">${row.hk}</td>
-            <td style="${cellStyle}">${row.jamMaks}</td>
-            <td style="${cellStyle}">${row.jamHadir}</td>
-            <td style="${cellStyle}">${row.jamTambahan}</td>
-            <td style="${cellStyle}">${row.sakit}</td>
-            <td style="${cellStyle}">${row.izin}</td>
-            <td style="${cellStyle}">${row.alpha}</td>
-            <td style="${cellStyle}">${row.persen.toFixed(2)}%</td>
-        </tr>
-    `).join('');
+    const rowsHtml = lastRekapRows.map((row, index) => {
+        const rankClass = index < 3 ? `rank-${index + 1}` : '';
+        const rank = rankClass
+            ? `<span class="${rankClass}">${index + 1}</span>`
+            : String(index + 1);
+        const percentageClass = row.persen >= 80 ? 'persen-good' : (row.persen >= 60 ? 'persen-mid' : 'persen-low');
+        return `
+            <tr style="background:${index % 2 ? '#f3f7f5' : '#ffffff'}">
+                <td style="${cellStyle}">${rank}</td>
+                <td style="${cellStyle};text-align:left;font-weight:600">${escapeExamHtml(row.nama)}</td>
+                <td style="${cellStyle}">${row.hk}</td>
+                <td style="${cellStyle}">${row.jamMaks}</td>
+                <td style="${cellStyle}"><span class="jam-chip">${row.jamHadir}</span></td>
+                <td style="${cellStyle}">${row.jamTambahan}</td>
+                <td style="${cellStyle}">${row.sakit}</td>
+                <td style="${cellStyle}">${row.izin}</td>
+                <td style="${cellStyle}">${row.alpha}</td>
+                <td style="${cellStyle}"><span class="${percentageClass}">${row.persen.toFixed(2)}%</span></td>
+            </tr>
+        `;
+    }).join('');
 
     const report = document.createElement('div');
     report.setAttribute('aria-hidden', 'true');
@@ -1199,7 +1201,7 @@ function createRekapImageTemplate() {
         'z-index:-1',
         'box-sizing:border-box',
         'width:1500px',
-        'padding:56px',
+        'padding:56px 56px 20px',
         'background:#ffffff',
         'color:#1f2937',
         'font-family:Arial,sans-serif',
@@ -1239,13 +1241,6 @@ function createRekapImageTemplate() {
                 ${rowsHtml}
             </tbody>
         </table>
-        <footer style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:36px;padding-top:18px;border-top:1px solid #d1d5db;color:#4b5563;font-size:14px">
-            <div>Dicetak ${escapeExamHtml(printedAt)} WIB</div>
-            <div style="display:flex;gap:100px;text-align:center;color:#1f2937">
-                <div>Mengetahui,<br><strong>Kepala Lembaga</strong><div style="height:76px"></div><span>________________________</span></div>
-                <div>Petugas Rekap<div style="height:98px"></div><span>________________________</span></div>
-            </div>
-        </footer>
     `;
     return report;
 }
